@@ -155,7 +155,7 @@ rarust p -inul archive.rar readme.txt | less
 
 ## Сборка
 
-Нужен Rust 1.88 или новее.
+Нужен Rust 1.100 или новее.
 
 ```bash
 cargo build --release            # Linux и другие Unix-системы

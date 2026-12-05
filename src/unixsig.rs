@@ -8,10 +8,10 @@ const SIGINT: i32 = 2;
 const SIGTERM: i32 = 15;
 const SIG_IGN: usize = 1;
 
-extern "C" {
+unsafe extern "C" {
     fn signal(sig: i32, handler: usize) -> usize;
     fn _exit(code: i32) -> !;
-    fn write(fd: i32, buf: *const u8, count: usize) -> isize;
+    fn write(fd: i32, buf: *const core::ffi::c_void, count: usize) -> isize;
 }
 
 extern "C" fn handler(_sig: i32) {
@@ -33,7 +33,7 @@ pub fn write_stdout(msg: &str) {
     // SAFETY: the buffer is valid for msg.len() bytes, write is
     // async-signal-safe.
     unsafe {
-        write(1, msg.as_ptr(), msg.len());
+        write(1, msg.as_ptr().cast(), msg.len());
     }
 }
 
