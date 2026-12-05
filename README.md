@@ -152,7 +152,7 @@ Run `rarust` without parameters for the full list of switches.
 
 ## Building
 
-Requires Rust 1.88 or newer.
+Requires Rust 1.100 or newer.
 
 ```bash
 cargo build --release            # Linux and other Unix systems
