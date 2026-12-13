@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Fast, dependency-free RAR extractor written in Rust"
 rust-version = "1.100.1"
+authors = ["Nikitin Nikolai Nikolaevich"]
 license = "MIT OR Apache-2.0"
 
 [lib]
