@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Decoder for RAR 3.x compression (method 29): LZ blocks, PPMd blocks
 //! and the standard filters of the RAR 3.x virtual machine.

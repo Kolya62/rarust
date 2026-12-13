@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! SHA-256 (FIPS 180-4) and HMAC-SHA256 (RFC 2104).
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Windows specific services: junctions and symbolic links, security
 //! descriptors, file attributes, NTFS compression, console password input,

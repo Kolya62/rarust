@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 import random, sys
 # Test-only RAR5 stream generator: fixed tables, literals + short matches.
 class BW:

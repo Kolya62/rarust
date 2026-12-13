@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Test-only generator of valid RAR 2.x streams (random symbols).
 import random, sys, struct
 class BW:

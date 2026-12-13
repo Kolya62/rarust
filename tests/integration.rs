@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Integration tests: run the rarust command on fixture archives.
 //! Fixtures g4_* and g5_* were created by RAR 6.24 and 7.23 from the

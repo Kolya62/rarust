@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! File name and path helpers: name and extension parts, volume names,
 //! sanitizing names from archives, and archive names generated from the

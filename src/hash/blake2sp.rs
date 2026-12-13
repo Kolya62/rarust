@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! BLAKE2sp (RFC 7693 BLAKE2s run as 8 parallel leaves plus a root node).
 

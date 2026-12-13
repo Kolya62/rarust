@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! AES (FIPS 197) in CBC mode, as used by RAR 3.x (AES-128) and RAR 5.0
 //! (AES-256). Table based: each round is four lookups per output column.

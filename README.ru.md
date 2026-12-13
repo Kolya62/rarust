@@ -5,7 +5,7 @@
 **Быстрый распаковщик RAR на Rust без зависимостей**
 
 [![Rust](https://img.shields.io/badge/Rust-orange?logo=rust)](https://www.rust-lang.org)
-[![License: GPL v3+](https://img.shields.io/badge/License-GPLv3+-blue.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-lightgrey)](#сборка)
 
 [English](README.md) · **Русский**
@@ -245,4 +245,4 @@ cargo test --release
 
 ## Лицензия
 
-Распространяется по лицензии [GNU General Public License v3.0 или более поздней версии](LICENSE).
+Распространяется по вашему выбору под [Apache License 2.0](LICENSE-APACHE) или [лицензией MIT](LICENSE-MIT).

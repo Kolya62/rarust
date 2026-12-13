@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Error handling and exit codes. Fatal errors unwind the stack with a
 //! `RarExit` payload, which is caught at the top level.

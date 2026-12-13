@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! CRC-32 (IEEE 802.3, reflected polynomial 0xEDB88320) and the RAR 1.4
 //! header checksum.

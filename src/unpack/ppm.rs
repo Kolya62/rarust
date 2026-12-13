@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! PPMd variant H (Dmitry Shkarin's PPM model with information
 //! inheritance and secondary escape estimation) with the range coder used

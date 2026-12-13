@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! String helpers and a small printf-compatible formatter, so the
 //! message strings with format specifiers can be used directly.

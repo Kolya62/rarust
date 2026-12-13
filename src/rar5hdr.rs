@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Parser for RAR 5.0 archive headers, following the published RAR 5.0
 //! archive format description.

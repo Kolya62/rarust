@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Decompression of all RAR formats. `Unpack` owns the dictionary and
 //! dispatches to the decoder of each format:

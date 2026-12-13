@@ -5,7 +5,7 @@
 **Fast, dependency-free RAR extractor written in Rust**
 
 [![Rust](https://img.shields.io/badge/Rust-orange?logo=rust)](https://www.rust-lang.org)
-[![License: GPL v3+](https://img.shields.io/badge/License-GPLv3+-blue.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-lightgrey)](#building)
 
 **English** · [Русский](README.ru.md)
@@ -239,4 +239,4 @@ cargo test --release
 
 ## License
 
-Distributed under the [GNU General Public License v3.0 or later](LICENSE).
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.

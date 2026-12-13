@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Ciphers of RAR 1.3, 1.5 and 2.0. They are weak and only kept to read
 //! old archives.

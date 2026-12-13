@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Decoder for the RAR 5.0 / 7.0 compression format (methods 50 and 70).
 //!

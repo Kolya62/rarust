@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Canonical Huffman decoding shared by all RAR formats: codes are
 //! assigned in order of (length, symbol), read MSB first, at most 15 bits.

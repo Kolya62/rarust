@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! SHA-1 (FIPS 180-4) with the RAR 3.x key derivation variant.
 

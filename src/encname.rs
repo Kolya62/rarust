@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Unicode file names of RAR 2.x-4.x. The header stores an 8-bit name, a
 //! zero byte and a compact encoding of the UTF-16 name that refers back

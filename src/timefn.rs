@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Time stamps: nanoseconds since 1601-01-01 UTC, the epoch of Windows
 //! FILETIME, which keeps all RAR time formats (DOS, FILETIME, Unix

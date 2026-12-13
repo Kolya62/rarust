@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Character set conversions. "Char" strings use the system ANSI code page
 //! in Windows. Elsewhere they are treated as UTF-8, which is the typical

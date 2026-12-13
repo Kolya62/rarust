@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Decryption of all RAR formats: the legacy ciphers of RAR 1.3, 1.5 and
 //! 2.0, and AES-128 (RAR 3.x) and AES-256 (RAR 5.0) in CBC mode.

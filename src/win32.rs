@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Windows API declarations and safe wrappers. This is the only module
 //! with unsafe code. Every wrapper converts strings and checks results,

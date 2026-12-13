@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! MSB-first bit reader over packed data that arrives in pieces, used by
 //! the RAR 1.5-3.x decoders.

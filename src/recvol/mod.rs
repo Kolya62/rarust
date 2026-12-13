@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Recovery volumes (.rev): testing them and rebuilding missing or
 //! damaged volumes of RAR 3.x and RAR 5.0 volume sets.
