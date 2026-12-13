@@ -2,18 +2,18 @@
 
 //! Archive: signature detection and header reading for all RAR formats.
 
-use crate::cmddata::{CmdRef, QOpenMode, NAMES_LOWERCASE, NAMES_UPPERCASE};
+use crate::command_data::{CommandRef, QuickOpenMode, NAMES_LOWERCASE, NAMES_UPPERCASE};
 use crate::crypt::*;
-use crate::errhnd::{self, *};
+use crate::error_handler::{self, *};
 use crate::file::{File, SEEK_END, SEEK_SET};
 use crate::hash::HashType;
 use crate::headers::*;
-use crate::pathfn::CPATHDIVIDER;
-use crate::rawread::RawRead;
-use crate::timefn::RarTime;
-use crate::rdwrfn::{ComprDataIO, DataIoCtx};
-use crate::strfn::{wcslower, wcsupper};
-use crate::ui::{ui_msg, UiMsg};
+use crate::path_ops::PATH_DIVIDER;
+use crate::raw_reader::RawRead;
+use crate::time_ops::RarTime;
+use crate::data_io::{DataIo, DataIoCtx};
+use crate::string_ops::{wcslower, wcsupper};
+use crate::ui::{ui_msg, UiMessage};
 use crate::unicode::{char_to_wide, oem_to_wide, utf_to_wide};
 use crate::unpack::Unpack;
 
@@ -54,7 +54,7 @@ const QO_MAX_BUF_SIZE: usize = 0x10000;
 
 pub struct Archive {
     pub file: File,
-    cmd: CmdRef,
+    cmd: CommandRef,
     headers_crypt: CryptData,
     recovery_percent: i32,
     cur_header_type: u32,
@@ -75,7 +75,7 @@ pub struct Archive {
     pub protect_head: ProtectHeader,
     pub ea_head: EaHeader,
     pub stream_head: StreamHeader,
-    pub motw: crate::motw::MarkOfTheWeb,
+    pub mark_of_the_web: crate::mark_of_the_web::MarkOfTheWeb,
     pub cur_block_pos: i64,
     pub next_block_pos: i64,
     pub format: RarFormat,
@@ -142,7 +142,7 @@ pub fn is_signature(d: &[u8]) -> RarFormat {
 }
 
 impl Archive {
-    pub fn new(cmd: CmdRef) -> Archive {
+    pub fn new(cmd: CommandRef) -> Archive {
         let open_shared = cmd.borrow().open_shared;
         let mut file = File::new();
         file.open_shared = open_shared;
@@ -151,7 +151,7 @@ impl Archive {
             cmd,
             headers_crypt: CryptData::new(),
             recovery_percent: -1,
-            cur_header_type: HEAD_UNKNOWN,
+            cur_header_type: HEADER_UNKNOWN,
             silent_open: false,
             qopen: QuickOpen::default(),
             prohibit_qopen: false,
@@ -168,7 +168,7 @@ impl Archive {
             protect_head: ProtectHeader::default(),
             ea_head: EaHeader::default(),
             stream_head: StreamHeader::default(),
-            motw: Default::default(),
+            mark_of_the_web: Default::default(),
             cur_block_pos: 0,
             next_block_pos: 0,
             format: RarFormat::None,
@@ -189,7 +189,7 @@ impl Archive {
         }
     }
 
-    pub fn cmd(&self) -> &CmdRef {
+    pub fn cmd(&self) -> &CommandRef {
         &self.cmd
     }
 
@@ -275,9 +275,9 @@ impl Archive {
     pub fn check_arc(&mut self, enable_broken: bool) {
         if !self.is_archive(enable_broken) {
             if !self.failed_header_decryption {
-                ui_msg(UiMsg::BadArchive(self.file_name().to_string()));
+                ui_msg(UiMessage::BadArchive(self.file_name().to_string()));
             }
-            errhnd::exit(RARX_BADARC);
+            error_handler::exit(EXIT_BAD_ARCHIVE);
         }
     }
 
@@ -286,7 +286,7 @@ impl Archive {
             return false;
         }
         if !self.is_archive(false) {
-            ui_msg(UiMsg::BadArchive(self.file_name().to_string()));
+            ui_msg(UiMessage::BadArchive(self.file_name().to_string()));
             self.close();
             return false;
         }
@@ -298,7 +298,7 @@ impl Archive {
         self.broken_header = false;
         if self.file.is_device() {
             let n = self.file_name().to_string();
-            ui_msg(UiMsg::InvalidName(n.clone(), n));
+            ui_msg(UiMessage::InvalidName(n.clone(), n));
             return false;
         }
         let mut mark = [0u8; 8];
@@ -350,7 +350,7 @@ impl Archive {
             }
         }
         if self.format == RarFormat::Future {
-            ui_msg(UiMsg::NewRarFormat(self.file_name().to_string()));
+            ui_msg(UiMessage::NewRarFormat(self.file_name().to_string()));
             return false;
         }
         if self.format == RarFormat::Rar50 {
@@ -373,7 +373,7 @@ impl Archive {
             }
             self.seek_to_next();
             let t = self.get_header_type();
-            start_found = t == HEAD_MAIN || self.silent_open && t == HEAD_CRYPT;
+            start_found = t == HEADER_MAIN || self.silent_open && t == HEADER_CRYPT;
             if start_found {
                 break;
             }
@@ -383,7 +383,7 @@ impl Archive {
         }
         if self.broken_header || !start_found {
             if !self.failed_header_decryption {
-                ui_msg(UiMsg::MainHeaderBroken(self.file_name().to_string()));
+                ui_msg(UiMessage::MainHeaderBroken(self.file_name().to_string()));
             }
             if !enable_broken {
                 return false;
@@ -397,12 +397,12 @@ impl Archive {
             let save_type = self.cur_header_type;
             while self.read_header() != 0 {
                 let ht = self.get_header_type();
-                if ht == HEAD_SERVICE {
+                if ht == HEADER_SERVICE {
                     self.first_volume = self.volume && !self.sub_head.split_before;
-                } else if ht == HEAD_FILE {
+                } else if ht == HEADER_FILE {
                     self.first_volume = self.volume && !self.file_head.split_before;
                     break;
-                } else if ht == HEAD_ENDARC {
+                } else if ht == HEADER_ENDARC {
                     break;
                 }
                 self.seek_to_next();
@@ -448,7 +448,7 @@ impl Archive {
             read_size = 0;
         }
         if read_size == 0 {
-            self.cur_header_type = HEAD_UNKNOWN;
+            self.cur_header_type = HEADER_UNKNOWN;
         }
         read_size
     }
@@ -457,12 +457,12 @@ impl Archive {
         let mut count = 0u32;
         loop {
             let size = self.read_header();
-            if size == 0 || header_type != HEAD_ENDARC && self.get_header_type() == HEAD_ENDARC {
+            if size == 0 || header_type != HEADER_ENDARC && self.get_header_type() == HEADER_ENDARC {
                 return 0;
             }
             count += 1;
             if count & 127 == 0 {
-                errhnd::wait();
+                error_handler::wait();
             }
             if self.get_header_type() == header_type {
                 return size;
@@ -475,14 +475,14 @@ impl Archive {
         let mut count = 0u32;
         loop {
             let size = self.read_header();
-            if size == 0 || self.get_header_type() == HEAD_ENDARC {
+            if size == 0 || self.get_header_type() == HEADER_ENDARC {
                 return 0;
             }
             count += 1;
             if count & 127 == 0 {
-                errhnd::wait();
+                error_handler::wait();
             }
-            if self.get_header_type() == HEAD_SERVICE && self.sub_head.cmp_name(t) {
+            if self.get_header_type() == HEADER_SERVICE && self.sub_head.cmp_name(t) {
                 return size;
             }
             self.seek_to_next();
@@ -495,7 +495,7 @@ impl Archive {
             let p = self.main_head.rr_offset as i64;
             self.seek(p, SEEK_SET);
             let size = self.read_header();
-            if size != 0 && !self.broken_header && self.get_header_type() == HEAD_SERVICE && self.sub_head.cmp_name(SUBHEAD_TYPE_RR) {
+            if size != 0 && !self.broken_header && self.get_header_type() == HEADER_SERVICE && self.sub_head.cmp_name(SUBHEAD_TYPE_RR) {
                 return size;
             }
             self.seek(cur, SEEK_SET);
@@ -506,23 +506,23 @@ impl Archive {
     fn unexp_end_arc_msg(&mut self) {
         let arc_size = self.file_length();
         if self.cur_block_pos != arc_size || self.next_block_pos != arc_size {
-            ui_msg(UiMsg::UnexpEof(self.file_name().to_string()));
-            if self.cur_header_type != HEAD_FILE && self.cur_header_type != HEAD_UNKNOWN {
-                ui_msg(UiMsg::TruncService(self.file_name().to_string(), self.sub_head.file_name.clone()));
+            ui_msg(UiMessage::UnexpEof(self.file_name().to_string()));
+            if self.cur_header_type != HEADER_FILE && self.cur_header_type != HEADER_UNKNOWN {
+                ui_msg(UiMessage::TruncService(self.file_name().to_string(), self.sub_head.file_name.clone()));
             }
-            set_error_code(RARX_WARNING);
+            set_error_code(EXIT_WARNING);
         }
     }
 
     fn broken_header_msg(&mut self) {
-        ui_msg(UiMsg::HeaderBroken(self.file_name().to_string()));
+        ui_msg(UiMessage::HeaderBroken(self.file_name().to_string()));
         self.broken_header = true;
-        set_error_code(RARX_CRC);
+        set_error_code(EXIT_CRC_ERROR);
     }
 
     fn unk_enc_ver_msg(&self, name: &str, info: &str) {
-        ui_msg(UiMsg::UnknownEncMethod(self.file_name().to_string(), name.to_string(), info.to_string()));
-        set_error_code(RARX_FATAL);
+        ui_msg(UiMessage::UnknownEncMethod(self.file_name().to_string(), name.to_string(), info.to_string()));
+        set_error_code(EXIT_FATAL);
     }
 
     /// Read `size` bytes into raw buffer, decrypting with headers key if set.
@@ -540,7 +540,7 @@ impl Archive {
     fn request_arc_password(&mut self) {
         if !self.cmd.borrow().password_set() {
             let name = self.file_name().to_string();
-            match crate::consio::get_console_password(crate::consio::PasswordType::Archive, &name) {
+            match crate::console::get_console_password(crate::console::PasswordType::Archive, &name) {
                 Some(p) if !p.is_empty() => {
                     let mut c = self.cmd.borrow_mut();
                     c.password = Some(p);
@@ -548,8 +548,8 @@ impl Archive {
                 }
                 _ => {
                     self.close();
-                    ui_msg(UiMsg::IncErrCount);
-                    errhnd::exit(RARX_USERBREAK);
+                    ui_msg(UiMessage::IncErrCount);
+                    error_handler::exit(EXIT_INTERRUPTED);
                 }
             }
         }
@@ -560,7 +560,7 @@ impl Archive {
     }
 
     fn read_header15(&mut self) -> usize {
-        use crate::rar4hdr::{self as h4, Cursor};
+        use crate::header_v4::{self as h4, Cursor};
         let mut raw = RawRead::new();
         let decrypt = self.encrypted && self.cur_block_pos > (self.sfx_size + SIZEOF_MARKHEAD3) as i64;
         if decrypt {
@@ -585,10 +585,10 @@ impl Archive {
         let flags = c.u16() as u32;
         let head_size = c.u16() as u32;
         let header_type = match raw_type {
-            HEAD3_MAIN => HEAD_MAIN,
-            HEAD3_FILE => HEAD_FILE,
-            HEAD3_SERVICE => HEAD_SERVICE,
-            HEAD3_ENDARC => HEAD_ENDARC,
+            HEADER_V3_MAIN => HEADER_MAIN,
+            HEADER_V3_FILE => HEADER_FILE,
+            HEADER_V3_SERVICE => HEADER_SERVICE,
+            HEADER_V3_ENDARC => HEADER_ENDARC,
             t => t,
         };
         let sb = BaseBlock {
@@ -607,9 +607,9 @@ impl Archive {
         self.cur_header_type = header_type;
         // Comment and main headers with an embedded comment are read only
         // up to the end of their fixed part.
-        let rest = if header_type == HEAD3_CMT {
+        let rest = if header_type == HEADER_V3_CMT {
             SIZEOF_COMMHEAD
-        } else if header_type == HEAD_MAIN && flags & MHD_COMMENT != 0 {
+        } else if header_type == HEADER_MAIN && flags & MHD_COMMENT != 0 {
             SIZEOF_MAINHEAD3
         } else {
             head_size as usize
@@ -621,7 +621,7 @@ impl Archive {
         let mut c = Cursor::new(&data, SIZEOF_SHORTBLOCKHEAD);
 
         match header_type {
-            HEAD_MAIN => {
+            HEADER_MAIN => {
                 let mut mh = MainHeader { base: sb.clone(), ..Default::default() };
                 mh.high_pos_av = c.u16();
                 mh.pos_av = c.u32();
@@ -636,8 +636,8 @@ impl Archive {
                 self.first_volume = flags & MHD_FIRSTVOLUME != 0;
                 self.new_numbering = flags & MHD_NEWNUMBERING != 0;
             }
-            HEAD_FILE | HEAD_SERVICE => {
-                let is_file = header_type == HEAD_FILE;
+            HEADER_FILE | HEADER_SERVICE => {
+                let is_file = header_type == HEADER_FILE;
                 let f = h4::parse_file(&data, flags, head_size as usize, !is_file);
                 let mut hd = if is_file { &self.file_head } else { &self.sub_head }.reset_copy(sb.clone());
                 hd.split_before = flags & h4::F_SPLIT_BEFORE != 0;
@@ -678,23 +678,23 @@ impl Archive {
                 } else {
                     HostSystemType::Unknown
                 };
-                hd.redir_type = FsRedir::None;
+                hd.redir_type = FsRedirect::None;
                 if hd.host_os == HOST_UNIX && hd.file_attr & 0xf000 == 0xa000 {
-                    hd.redir_type = FsRedir::UnixSymlink;
+                    hd.redir_type = FsRedirect::UnixSymlink;
                     hd.redir_name.clear();
                 }
                 hd.inherited = !is_file && hd.file_attr & SUBHEAD_FLAGS_INHERITED != 0;
                 hd.large_file = flags & h4::F_LARGE != 0;
                 hd.unknown_unp_size = f.unp_low == u32::MAX && (!hd.large_file || f.unp_high == u32::MAX);
                 hd.pack_size = ((f.pack_high as u64) << 32 | f.pack_low as u64) as i64;
-                hd.unp_size = if hd.unknown_unp_size { INT64NDF } else { ((f.unp_high as u64) << 32 | f.unp_low as u64) as i64 };
+                hd.unp_size = if hd.unknown_unp_size { UNKNOWN_INT64 } else { ((f.unp_high as u64) << 32 | f.unp_low as u64) as i64 };
                 if is_file {
                     hd.file_name.clear();
                     // Unicode names follow the OEM name and a zero byte.
                     if flags & h4::F_UNICODE != 0 {
                         let oem_len = f.name.iter().position(|&b| b == 0).unwrap_or(f.name.len()) + 1;
                         if f.name.len() > oem_len {
-                            hd.file_name = crate::encname::decode(&f.name, &f.name[oem_len..]);
+                            hd.file_name = crate::encoded_name::decode(&f.name, &f.name[oem_len..]);
                         }
                     }
                     if hd.file_name.is_empty() {
@@ -737,7 +737,7 @@ impl Archive {
                         if t.add_second {
                             lt.second += 1;
                         }
-                        lt.reminder = t.fraction * (crate::timefn::REMINDER_PRECISION / 10_000_000);
+                        lt.reminder = t.fraction * (crate::time_ops::REMINDER_PRECISION / 10_000_000);
                         cur.set_local(&lt);
                     }
                     if is_file {
@@ -751,9 +751,9 @@ impl Archive {
                 let end = if hd.comment_in_header { f.parsed_end } else { data.len() };
                 if hd.base.head_crc != h4::crc16_of(&data, end) {
                     self.broken_header = true;
-                    set_error_code(RARX_WARNING);
+                    set_error_code(EXIT_WARNING);
                     if !decrypt {
-                        ui_msg(UiMsg::FHeaderBroken(self.file_name().to_string(), hd.file_name.clone()));
+                        ui_msg(UiMessage::FHeaderBroken(self.file_name().to_string(), hd.file_name.clone()));
                     }
                 }
                 if is_file {
@@ -762,7 +762,7 @@ impl Archive {
                     self.sub_head = hd;
                 }
             }
-            HEAD_ENDARC => {
+            HEADER_ENDARC => {
                 let e = h4::parse_end(&data, flags);
                 self.end_arc_head = EndArcHeader {
                     base: sb.clone(),
@@ -777,11 +777,11 @@ impl Archive {
                     self.vol_number = v as u32;
                 }
             }
-            HEAD3_CMT => {
+            HEADER_V3_CMT => {
                 self.comm_head =
                     CommentHeader { base: sb.clone(), unp_size: c.u16(), unp_ver: c.u8(), method: c.u8(), comm_crc: c.u16() };
             }
-            HEAD3_PROTECT => {
+            HEADER_V3_PROTECT => {
                 let mut ph = ProtectHeader { base: sb.clone(), ..Default::default() };
                 ph.data_size = c.u32();
                 ph.version = c.u8();
@@ -792,7 +792,7 @@ impl Archive {
                 self.next_block_pos += ph.data_size as i64;
                 self.protect_head = ph;
             }
-            HEAD3_OLDSERVICE => {
+            HEADER_V3_OLDSERVICE => {
                 let mut sbh = SubBlockHeader { base: sb.clone(), ..Default::default() };
                 sbh.data_size = c.u32();
                 self.next_block_pos += sbh.data_size as i64;
@@ -825,24 +825,24 @@ impl Archive {
         }
 
         // Signature, authenticity and old Unix owner headers are not checked.
-        let unchecked = header_type == HEAD3_SIGN
-            || header_type == HEAD3_AV
-            || (header_type == HEAD3_OLDSERVICE && self.sub_block_head.sub_type == UO_HEAD);
+        let unchecked = header_type == HEADER_V3_SIGN
+            || header_type == HEADER_V3_AV
+            || (header_type == HEADER_V3_OLDSERVICE && self.sub_block_head.sub_type == UO_HEAD);
         if head_crc != h4::crc16_of(&data, data.len()) && !unchecked {
             // An end header with reserved space is valid if the archive
             // ends with its 7 zero bytes.
             let mut recovered = false;
-            if header_type == HEAD_ENDARC && self.end_arc_head.rev_space {
+            if header_type == HEADER_ENDARC && self.end_arc_head.rev_space {
                 let length = self.tell();
                 self.seek(length - 7, SEEK_SET);
                 recovered = (0..7).map(|_| self.get_byte()).fold(true, |ok, b| ok && b == 0);
             }
             if !recovered {
                 self.broken_header = true;
-                set_error_code(RARX_CRC);
+                set_error_code(EXIT_CRC_ERROR);
                 if decrypt {
                     let n = self.file_name().to_string();
-                    ui_msg(UiMsg::ChecksumEnc(n.clone(), n));
+                    ui_msg(UiMessage::ChecksumEnc(n.clone(), n));
                     self.failed_header_decryption = true;
                     return 0;
                 }
@@ -856,7 +856,7 @@ impl Archive {
     /// be decrypted.
     fn start_header_decryption50(&mut self) -> bool {
         if self.cmd.borrow().skip_encrypted {
-            ui_msg(UiMsg::SkipEncArc(self.file_name().to_string()));
+            ui_msg(UiMessage::SkipEncArc(self.file_name().to_string()));
             self.failed_header_decryption = true;
             return false;
         }
@@ -878,18 +878,18 @@ impl Archive {
             }
             let n = self.file_name().to_string();
             if fixed_password {
-                ui_msg(UiMsg::BadPsw(n.clone(), n));
+                ui_msg(UiMessage::BadPsw(n.clone(), n));
                 self.failed_header_decryption = true;
-                set_error_code(RARX_BADPWD);
+                set_error_code(EXIT_BAD_PASSWORD);
                 return false;
             }
-            ui_msg(UiMsg::WaitBadPsw(n.clone(), n));
+            ui_msg(UiMessage::WaitBadPsw(n.clone(), n));
             self.cmd.borrow_mut().password_clean();
         }
     }
 
     fn read_header50(&mut self) -> usize {
-        use crate::rar5hdr::{self as h5, Block, Time};
+        use crate::header_v5::{self as h5, Block, Time};
         let decrypt = self.encrypted && self.cur_block_pos > (self.sfx_size + SIZEOF_MARKHEAD5) as i64;
         if decrypt && !self.start_header_decryption50() {
             return 0;
@@ -925,7 +925,7 @@ impl Archive {
 
         let sb = BaseBlock {
             head_crc: stored_crc,
-            header_type: common.kind.min(HEAD_UNKNOWN as u64) as u32,
+            header_type: common.kind.min(HEADER_UNKNOWN as u64) as u32,
             flags: common.flags as u32,
             skip_if_unknown: common.flags & h5::HF_SKIP_IF_UNKNOWN != 0,
             head_size: total as u32,
@@ -935,10 +935,10 @@ impl Archive {
         if !common.crc_ok {
             self.broken_header_msg();
             self.broken_header = true;
-            set_error_code(RARX_CRC);
+            set_error_code(EXIT_CRC_ERROR);
             if decrypt {
                 let n = self.file_name().to_string();
-                ui_msg(UiMsg::ChecksumEnc(n.clone(), n));
+                ui_msg(UiMessage::ChecksumEnc(n.clone(), n));
                 self.failed_header_decryption = true;
                 return 0;
             }
@@ -1003,7 +1003,7 @@ impl Archive {
                 self.vol_number = m.volume_number.unwrap_or(0) as u32;
                 self.first_volume = self.volume && self.vol_number == 0;
                 let qopen = self.main_head.qopen_offset;
-                if !self.prohibit_qopen && qopen > 0 && self.cmd.borrow().qopen_mode != QOpenMode::None {
+                if !self.prohibit_qopen && qopen > 0 && self.cmd.borrow().qopen_mode != QuickOpenMode::None {
                     let saved = (self.cur_block_pos, self.next_block_pos, self.cur_header_type);
                     self.qopen = QuickOpen::default();
                     self.qo_load(qopen);
@@ -1017,7 +1017,7 @@ impl Archive {
                 hd.large_file = true;
                 hd.pack_size = common.data_size as i64;
                 hd.unknown_unp_size = f.unp_size.is_none();
-                hd.unp_size = f.unp_size.map_or(INT64NDF, |s| s as i64);
+                hd.unp_size = f.unp_size.map_or(UNKNOWN_INT64, |s| s as i64);
                 hd.max_size = hd.pack_size.max(hd.unp_size);
                 hd.file_attr = f.attr as u32;
                 if let Some(t) = f.mtime {
@@ -1028,7 +1028,7 @@ impl Archive {
                     hd.file_hash.kind = HashType::Crc32;
                     hd.file_hash.crc32 = crc;
                 }
-                hd.redir_type = FsRedir::None;
+                hd.redir_type = FsRedirect::None;
                 hd.method = comp.method as u32;
                 hd.unp_ver = match comp.algorithm {
                     0 => VER_PACK5,
@@ -1055,8 +1055,8 @@ impl Archive {
                 hd.file_name = utf_to_wide(&f.name);
 
                 if let Some(info) = &f.bad_crypt {
-                    ui_msg(UiMsg::UnknownEncMethod(self.file_name().to_string(), hd.file_name.clone(), info.clone()));
-                    set_error_code(RARX_FATAL);
+                    ui_msg(UiMessage::UnknownEncMethod(self.file_name().to_string(), hd.file_name.clone(), info.clone()));
+                    set_error_code(EXIT_FATAL);
                     hd.crypt_method = CryptMethod::Unknown;
                 }
                 if let Some(c) = &f.crypt {
@@ -1094,18 +1094,18 @@ impl Archive {
                 }
                 if let Some(r) = &f.redirect {
                     hd.redir_type = match r.kind {
-                        0 => FsRedir::None,
-                        1 => FsRedir::UnixSymlink,
-                        2 => FsRedir::WinSymlink,
-                        3 => FsRedir::Junction,
-                        4 => FsRedir::Hardlink,
-                        5 => FsRedir::FileCopy,
-                        _ => FsRedir::Unknown,
+                        0 => FsRedirect::None,
+                        1 => FsRedirect::UnixSymlink,
+                        2 => FsRedirect::WinSymlink,
+                        3 => FsRedirect::Junction,
+                        4 => FsRedirect::Hardlink,
+                        5 => FsRedirect::FileCopy,
+                        _ => FsRedirect::Unknown,
                     };
                     hd.dir_target = r.target_is_dir;
                     hd.redir_name = utf_to_wide(&r.target);
                     if !cfg!(unix) {
-                        hd.redir_name = crate::pathfn::unix_slash_to_dos(&hd.redir_name);
+                        hd.redir_name = crate::path_ops::unix_slash_to_dos(&hd.redir_name);
                     }
                 }
                 if let Some(o) = &f.owner {
@@ -1134,7 +1134,7 @@ impl Archive {
                     self.recovery_percent = h5::Cursor::new(&hd.sub_data).vint() as i32;
                 }
                 if !common.crc_ok {
-                    ui_msg(UiMsg::FHeaderBroken(self.file_name().to_string(), hd.file_name.clone()));
+                    ui_msg(UiMessage::FHeaderBroken(self.file_name().to_string(), hd.file_name.clone()));
                 }
                 if is_file {
                     self.file_head = hd;
@@ -1151,7 +1151,7 @@ impl Archive {
     }
 
     fn read_header14(&mut self) -> usize {
-        use crate::rar4hdr as h4;
+        use crate::header_v4 as h4;
         let mut raw = RawRead::new();
         if self.cur_block_pos <= self.sfx_size as i64 {
             self.raw_read(&mut raw, SIZEOF_MAINHEAD14, false);
@@ -1162,7 +1162,7 @@ impl Archive {
             }
             let flags = m.flags as u32;
             self.next_block_pos = self.cur_block_pos + m.head_size as i64;
-            self.cur_header_type = HEAD_MAIN;
+            self.cur_header_type = HEADER_MAIN;
             self.volume = flags & MHD_VOLUME != 0;
             self.solid = flags & MHD_SOLID != 0;
             self.locked = flags & MHD_LOCK != 0;
@@ -1172,7 +1172,7 @@ impl Archive {
             self.raw_read(&mut raw, SIZEOF_FILEHEAD14, false);
             let f = h4::parse_file14(raw.data());
             let mut fh = self.file_head.reset_copy(BaseBlock::default());
-            fh.base.header_type = HEAD_FILE;
+            fh.base.header_type = HEADER_FILE;
             fh.data_size = f.pack_size;
             fh.unp_size = f.unp_size as i64;
             fh.file_hash.kind = HashType::Rar14;
@@ -1204,7 +1204,7 @@ impl Archive {
             if raw.size() != 0 {
                 self.next_block_pos = self.cur_block_pos + fh.base.head_size as i64 + fh.pack_size;
             }
-            self.cur_header_type = HEAD_FILE;
+            self.cur_header_type = HEADER_FILE;
             self.file_head = fh;
         }
         if self.next_block_pos > self.cur_block_pos {
@@ -1232,7 +1232,7 @@ impl Archive {
     pub fn convert_attributes(&mut self) {
         let fh = &mut self.file_head;
         if cfg!(unix) {
-            let mask = crate::extinfo::get_umask();
+            let mask = crate::extra_info::get_umask();
             match fh.hs_type {
                 HostSystemType::Windows => {
                     if fh.file_attr & 0x10 != 0 {
@@ -1270,7 +1270,7 @@ impl Archive {
                 }
             }
             if c == '/' || c == '\\' && !rar5 {
-                c = CPATHDIVIDER;
+                c = PATH_DIVIDER;
             }
             out.push(c);
         }
@@ -1294,27 +1294,27 @@ impl Archive {
     /// returned in memory (or only tested if `want_data` is false).
     pub fn read_sub_data(&mut self, want_data: bool, dest: Option<&mut File>, test_mode: bool) -> (bool, Vec<u8>) {
         if self.broken_header {
-            ui_msg(UiMsg::SubHeaderBroken(self.file_name().to_string()));
-            set_error_code(RARX_CRC);
+            ui_msg(UiMessage::SubHeaderBroken(self.file_name().to_string()));
+            set_error_code(EXIT_CRC_ERROR);
             return (false, Vec::new());
         }
         let max_ver = if self.format == RarFormat::Rar50 { VER_UNPACK7 } else { VER_UNPACK };
         if self.sub_head.method > 5 || self.sub_head.unp_ver > max_ver {
-            ui_msg(UiMsg::SubHeaderUnknown(self.file_name().to_string()));
+            ui_msg(UiMessage::SubHeaderUnknown(self.file_name().to_string()));
             return (false, Vec::new());
         }
         if self.sub_head.pack_size == 0 && !self.sub_head.split_after {
             return (true, Vec::new());
         }
-        let mut io = ComprDataIO::new();
+        let mut io = DataIo::new();
         let mut unp = Unpack::new();
         if unp.init(self.sub_head.win_size, false).is_err() {
-            errhnd::bad_alloc();
+            error_handler::bad_alloc();
         }
         let to_memory = dest.is_none();
         if to_memory {
             if self.sub_head.unp_size < 0 || self.sub_head.unp_size > 0x1000000 {
-                ui_msg(UiMsg::SubHeaderUnknown(self.file_name().to_string()));
+                ui_msg(UiMessage::SubHeaderUnknown(self.file_name().to_string()));
                 return (false, Vec::new());
             }
             if !want_data {
@@ -1352,8 +1352,8 @@ impl Archive {
         }
         let key = if self.sub_head.use_hash_key { Some(&self.sub_head.hash_key) } else { None };
         if !io.unp_hash.cmp(&self.sub_head.file_hash, key) {
-            ui_msg(UiMsg::SubHeaderDataBroken(self.file_name().to_string(), self.sub_head.file_name.clone()));
-            set_error_code(RARX_CRC);
+            ui_msg(UiMessage::SubHeaderDataBroken(self.file_name().to_string(), self.sub_head.file_name.clone()));
+            set_error_code(EXIT_CRC_ERROR);
             return (false, Vec::new());
         }
         (true, io.take_memory())
@@ -1362,10 +1362,10 @@ impl Archive {
     /// Unpack RAR 2.x NTFS security or stream subblock data following its
     /// header. Returns unpacked data if `dest` is None and data CRC32.
     pub fn unpack_old_sub(&mut self, pack_size: u32, unp_size: u32, unp_ver: u8, dest: Option<&mut File>) -> (Vec<u8>, u32) {
-        let mut io = ComprDataIO::new();
+        let mut io = DataIo::new();
         let mut unp = Unpack::new();
         if unp.init(0x10000, false).is_err() {
-            errhnd::bad_alloc();
+            error_handler::bad_alloc();
         }
         if dest.is_none() {
             io.set_unpack_to_memory(unp_size as usize);
@@ -1403,7 +1403,7 @@ impl Archive {
             if self.main_head.comment_in_header {
                 let p = (self.sfx_size + SIZEOF_MARKHEAD3 + SIZEOF_MAINHEAD3) as i64;
                 self.seek(p, SEEK_SET);
-                if self.read_header() == 0 || self.get_header_type() != HEAD3_CMT {
+                if self.read_header() == 0 || self.get_header_type() != HEADER_V3_CMT {
                     return None;
                 }
             } else {
@@ -1412,13 +1412,13 @@ impl Archive {
                 if self.search_sub_block(SUBHEAD_TYPE_CMT) != 0 {
                     match self.read_comment_data() {
                         Some(c) => return Some(c),
-                        None => ui_msg(UiMsg::CmtBroken(self.file_name().to_string())),
+                        None => ui_msg(UiMessage::CmtBroken(self.file_name().to_string())),
                     }
                 }
                 return None;
             }
             if self.broken_header || (self.comm_head.base.head_size as usize) < SIZEOF_COMMHEAD {
-                ui_msg(UiMsg::CmtBroken(self.file_name().to_string()));
+                ui_msg(UiMessage::CmtBroken(self.file_name().to_string()));
                 return None;
             }
             cmt_length = self.comm_head.base.head_size as usize - SIZEOF_COMMHEAD;
@@ -1430,7 +1430,7 @@ impl Archive {
             {
                 return None;
             }
-            let mut io = ComprDataIO::new();
+            let mut io = DataIo::new();
             io.set_test_mode(true);
             let unp_cmt_length;
             if self.format == RarFormat::Rar14 {
@@ -1458,7 +1458,7 @@ impl Archive {
                 unp.do_unpack(ver, false, &mut ctx);
             }
             if self.format != RarFormat::Rar14 && (io.unp_hash.crc32() & 0xffff) != self.comm_head.comm_crc as u32 {
-                ui_msg(UiMsg::CmtBroken(self.file_name().to_string()));
+                ui_msg(UiMessage::CmtBroken(self.file_name().to_string()));
                 return None;
             }
             let data = io.last_write();
@@ -1473,7 +1473,7 @@ impl Archive {
                 raw.truncate(r as usize);
             }
             if self.format != RarFormat::Rar14 && self.comm_head.comm_crc as u32 != (!crate::hash::crc32::crc32(0xffffffff, &raw) & 0xffff) {
-                ui_msg(UiMsg::CmtBroken(self.file_name().to_string()));
+                ui_msg(UiMessage::CmtBroken(self.file_name().to_string()));
                 return None;
             }
             oem_to_wide(&raw)
@@ -1504,9 +1504,9 @@ impl Archive {
             return;
         }
         if let Some(c) = self.get_comment() {
-            crate::consio::mprintf(crate::loclang::MArcComment);
-            crate::consio::mprintf(":\n");
-            crate::consio::out_comment(&c);
+            crate::console::mprintf(crate::messages::MSG_ARC_COMMENT);
+            crate::console::mprintf(":\n");
+            crate::console::out_comment(&c);
         }
     }
 
@@ -1521,7 +1521,7 @@ impl Archive {
             self.prohibit_qopen = true;
             let read_size = self.read_header();
             self.prohibit_qopen = false;
-            if read_size == 0 || self.get_header_type() != HEAD_SERVICE || !self.sub_head.cmp_name(SUBHEAD_TYPE_QOPEN) {
+            if read_size == 0 || self.get_header_type() != HEADER_SERVICE || !self.sub_head.cmp_name(SUBHEAD_TYPE_QOPEN) {
                 self.seek(save_pos, SEEK_SET);
                 return;
             }

@@ -3,20 +3,20 @@
 //! Switching to the next volume of multivolume archive.
 
 use crate::archive::{Archive, RarFormat};
-use crate::errhnd::{self, *};
+use crate::error_handler::{self, *};
 use crate::file::SEEK_SET;
 use crate::headers::*;
-use crate::loclang::*;
-use crate::pathfn::next_volume_name;
-use crate::rdwrfn::ComprDataIO;
-use crate::ui::{ui_msg, UiMsg};
+use crate::messages::*;
+use crate::path_ops::next_volume_name;
+use crate::data_io::DataIo;
+use crate::ui::{ui_msg, UiMessage};
 use crate::wfmt;
 
-pub fn merge_archive(arc: &mut Archive, data_io: Option<&mut ComprDataIO>, show_file_name: bool, command: char) -> bool {
+pub fn merge_archive(arc: &mut Archive, data_io: Option<&mut DataIo>, show_file_name: bool, command: char) -> bool {
     let cmd = arc.cmd().clone();
     let header_type = arc.get_header_type();
-    let use_sub = header_type == HEAD_SERVICE;
-    let split_header = (header_type == HEAD_FILE || header_type == HEAD_SERVICE)
+    let use_sub = header_type == HEADER_SERVICE;
+    let split_header = (header_type == HEADER_FILE || header_type == HEADER_SERVICE)
         && if use_sub { arc.sub_head.split_after } else { arc.file_head.split_after };
     let mut data_io = data_io;
     if let Some(io) = data_io.as_deref_mut() {
@@ -25,7 +25,7 @@ pub fn merge_archive(arc: &mut Archive, data_io: Option<&mut ComprDataIO>, show_
             let packed_hash_present = arc.format == RarFormat::Rar50 || hd.unp_ver >= 20 && hd.file_hash.crc32 != 0xffffffff;
             let key = if hd.use_hash_key { Some(&hd.hash_key) } else { None };
             if packed_hash_present && !io.packed_data_hash.cmp(&hd.file_hash, key) {
-                ui_msg(UiMsg::ChecksumPacked(arc.file_name().to_string(), hd.file_name.clone()));
+                ui_msg(UiMessage::ChecksumPacked(arc.file_name().to_string(), hd.file_name.clone()));
             }
         }
     }
@@ -47,7 +47,7 @@ pub fn merge_archive(arc: &mut Archive, data_io: Option<&mut ComprDataIO>, show_
     if volume_pause && !crate::ui::ui_ask_next_volume(&next_name) {
         failed_open = true;
     }
-    if crate::filefn::file_exist(&next_name) && crate::filefn::is_dir(crate::filefn::get_file_attr(&next_name)) {
+    if crate::file_ops::file_exist(&next_name) && crate::file_ops::is_dir(crate::file_ops::get_file_attr(&next_name)) {
         failed_open = true;
     }
     if !failed_open {
@@ -66,11 +66,11 @@ pub fn merge_archive(arc: &mut Archive, data_io: Option<&mut ComprDataIO>, show_
             }
             if !recovery_done {
                 let name = arc.file_name().to_string();
-                crate::recvol::rec_volumes_restore(&cmd, &name, true);
+                crate::recovery_volume::rec_volumes_restore(&cmd, &name, true);
                 recovery_done = true;
                 continue;
             }
-            if !volume_pause && !crate::filefn::is_removable(&next_name) {
+            if !volume_pause && !crate::file_ops::is_removable(&next_name) {
                 failed_open = true;
                 break;
             }
@@ -81,39 +81,39 @@ pub fn merge_archive(arc: &mut Archive, data_io: Option<&mut ComprDataIO>, show_
         }
     }
     if failed_open {
-        set_error_code(RARX_OPEN);
-        ui_msg(UiMsg::MissingVol(next_name.clone()));
+        set_error_code(EXIT_OPEN_ERROR);
+        ui_msg(UiMessage::MissingVol(next_name.clone()));
         let name = arc.file_name().to_string();
         arc.open(&name, 0);
         arc.seek(pos_before_close, SEEK_SET);
         return false;
     }
     if command == 'T' || command == 'X' || command == 'E' {
-        crate::consio::mprintf(&wfmt!(if command == 'T' { MTestVol } else { MExtrVol }, arc.file_name()));
+        crate::console::mprintf(&wfmt!(if command == 'T' { MSG_TEST_VOL } else { MSG_EXTR_VOL }, arc.file_name()));
     }
     arc.check_arc(true);
     if arc.encrypted != prev_vol_encrypted {
-        ui_msg(UiMsg::BadArchive(arc.file_name().to_string()));
-        errhnd::exit(RARX_BADARC);
+        ui_msg(UiMessage::BadArchive(arc.file_name().to_string()));
+        error_handler::exit(EXIT_BAD_ARCHIVE);
     }
     if split_header {
         arc.search_block(header_type);
     } else {
         arc.read_header();
     }
-    if arc.get_header_type() == HEAD_FILE {
+    if arc.get_header_type() == HEADER_FILE {
         arc.convert_attributes();
         let p = arc.next_block_pos - arc.file_head.pack_size;
         arc.seek(p, SEEK_SET);
     }
     if show_file_name && !cmd.borrow().disable_names {
-        crate::consio::mprintf(&wfmt!(MExtrPoints, arc.file_head.file_name.as_str()));
+        crate::console::mprintf(&wfmt!(MSG_EXTR_POINTS, arc.file_head.file_name.as_str()));
         if !cmd.borrow().disable_percentage {
-            crate::consio::mprintf("     ");
+            crate::console::mprintf("     ");
         }
     }
     if let Some(io) = data_io {
-        if header_type == HEAD_ENDARC {
+        if header_type == HEADER_ENDARC {
             io.unp_volume = false;
         } else {
             let hd = if use_sub { &arc.sub_head } else { &arc.file_head };

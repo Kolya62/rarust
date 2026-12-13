@@ -2,9 +2,9 @@
 
 //! Console input and output.
 
-use crate::errhnd;
-use crate::loclang::*;
-use crate::strfn::{remove_lf, replace_esc, toupperw};
+use crate::error_handler;
+use crate::messages::*;
+use crate::string_ops::{remove_lf, replace_esc, toupperw};
 use crate::wfmt;
 use std::cell::Cell;
 use std::io::{IsTerminal, Write};
@@ -103,10 +103,10 @@ pub fn replay(events: Vec<CapturedEvent>) {
                 }
                 out(to_stderr, &s)
             }
-            CapturedEvent::ErrorCode(code) => errhnd::set_error_code(code),
+            CapturedEvent::ErrorCode(code) => error_handler::set_error_code(code),
             CapturedEvent::MessageShown => crate::ui::set_message_displayed(),
             CapturedEvent::EolAfterMessage => crate::ui::ui_eol_after_msg(),
-            CapturedEvent::DirCreated(dir, text) => crate::filefn::announce_dir(&dir, &text),
+            CapturedEvent::DirCreated(dir, text) => crate::file_ops::announce_dir(&dir, &text),
         }
     }
 }
@@ -152,18 +152,18 @@ pub fn eprintf(s: &str) {
 
 #[macro_export]
 macro_rules! mprintf {
-    ($($a:tt)*) => { $crate::consio::mprintf(&$crate::wfmt!($($a)*)) };
+    ($($a:tt)*) => { $crate::console::mprintf(&$crate::wfmt!($($a)*)) };
 }
 
 #[macro_export]
 macro_rules! eprintf {
-    ($($a:tt)*) => { $crate::consio::eprintf(&$crate::wfmt!($($a)*)) };
+    ($($a:tt)*) => { $crate::console::eprintf(&$crate::wfmt!($($a)*)) };
 }
 
 fn quit_if_input_prohibited() {
     if PROHIBIT_INPUT.with(|p| p.get()) {
-        mprintf(MStdinNoInput);
-        errhnd::exit(errhnd::RARX_FATAL);
+        mprintf(MSG_STDIN_NO_INPUT);
+        error_handler::exit(error_handler::EXIT_FATAL);
     }
 }
 
@@ -172,9 +172,9 @@ pub fn getwstr() -> String {
     let _ = std::io::stderr().flush();
     quit_if_input_prohibited();
     let mut s = String::new();
-    errhnd::clear_os_error();
+    error_handler::clear_os_error();
     match std::io::stdin().read_line(&mut s) {
-        Ok(0) | Err(_) => errhnd::read_error("stdin"),
+        Ok(0) | Err(_) => error_handler::read_error("stdin"),
         _ => {}
     }
     remove_lf(&mut s);
@@ -193,7 +193,7 @@ fn set_tty_echo(on: bool) {
 
 #[cfg(windows)]
 fn set_tty_echo(on: bool) {
-    crate::winsys::set_console_echo(on);
+    crate::windows_sys::set_console_echo(on);
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -215,7 +215,7 @@ fn get_password_text() -> String {
     s
 }
 
-pub const MAXPASSWORD: usize = 512;
+pub const MAX_PASSWORD_LEN: usize = 512;
 
 /// Password prompt types.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -231,23 +231,23 @@ pub fn get_console_password(kind: PasswordType, file_name: &str) -> Option<Strin
     }
     loop {
         if kind == PasswordType::Global {
-            eprintf(&wfmt!("\n%s: ", MAskPsw));
+            eprintf(&wfmt!("\n%s: ", MSG_ASK_PSW));
         } else {
-            eprintf(&wfmt!(MAskPswFor, file_name));
+            eprintf(&wfmt!(MSG_ASK_PSW_FOR, file_name));
         }
         let mut plain = get_password_text();
         if plain.is_empty() && kind == PasswordType::Global {
             return None;
         }
-        if plain.chars().count() >= MAXPASSWORD {
-            plain = plain.chars().take(MAXPASSWORD - 1).collect();
-            crate::ui::ui_msg(crate::ui::UiMsg::TruncPsw((MAXPASSWORD - 1) as u32));
+        if plain.chars().count() >= MAX_PASSWORD_LEN {
+            plain = plain.chars().take(MAX_PASSWORD_LEN - 1).collect();
+            crate::ui::ui_msg(crate::ui::UiMessage::TruncPsw((MAX_PASSWORD_LEN - 1) as u32));
         }
         if !stdin_redirected() && kind == PasswordType::Global {
-            eprintf(MReAskPsw);
+            eprintf(MSG_RE_ASK_PSW);
             let cmp = get_password_text();
             if cmp.is_empty() || plain != cmp {
-                eprintf(MNotMatchPsw);
+                eprintf(MSG_NOT_MATCH_PSW);
                 continue;
             }
         }

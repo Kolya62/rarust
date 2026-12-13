@@ -341,7 +341,7 @@ impl Ppm {
         let bytes = (BASE + size / 12 * UNIT + 2 * UNIT) as usize;
         match super::alloc_zeroed(bytes) {
             Ok(m) => self.mem = m,
-            Err(_) => crate::errhnd::memory_error(),
+            Err(_) => crate::error_handler::memory_error(),
         }
         self.heap_end = BASE + size / 12 * UNIT + UNIT;
         self.size = size;

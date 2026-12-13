@@ -2,13 +2,13 @@
 
 //! Creating files with overwrite prompts.
 
-use crate::cmddata::{CommandData, OverwriteMode};
-use crate::errhnd::{self, RARX_USERBREAK};
+use crate::command_data::{CommandData, OverwriteMode};
+use crate::error_handler::{self, EXIT_INTERRUPTED};
 use crate::file::{File, FMF_SHAREREAD, FMF_UPDATE, FMF_WRITE};
-use crate::filefn::*;
+use crate::file_ops::*;
 use crate::find::{fast_find, FindData};
-use crate::pathfn::*;
-use crate::timefn::RarTime;
+use crate::path_ops::*;
+use crate::time_ops::RarTime;
 use crate::ui::*;
 
 pub const FILECR_DEFAULT: u32 = 0;
@@ -31,20 +31,20 @@ pub fn get_auto_renamed_name(name: &mut String) -> bool {
 
 /// Ask about overwriting and adjust command options. Returns only
 /// Replace, Skip and Cancel.
-pub fn ui_ask_replace_ex(cmd: &mut CommandData, name: &mut String, size: Option<i64>, time: Option<&RarTime>, flags: u32) -> AskRep {
+pub fn ui_ask_replace_ex(cmd: &mut CommandData, name: &mut String, size: Option<i64>, time: Option<&RarTime>, flags: u32) -> AskReplace {
     if cmd.overwrite == OverwriteMode::None {
-        return AskRep::Skip;
+        return AskReplace::Skip;
     }
     if cmd.overwrite == OverwriteMode::AutoRename && get_auto_renamed_name(name) {
-        return AskRep::Replace;
+        return AskReplace::Replace;
     }
     let mut new_name = name.clone();
     let choice = if cmd.all_yes || cmd.overwrite == OverwriteMode::All {
-        AskRep::Replace
+        AskReplace::Replace
     } else {
         ui_ask_replace(&mut new_name, size, time, flags)
     };
-    if choice == AskRep::Replace || choice == AskRep::ReplaceAll {
+    if choice == AskReplace::Replace || choice == AskReplace::ReplaceAll {
         prepare_to_delete(name);
         let mut fd = FindData::default();
         if fast_find(name, &mut fd, true) {
@@ -56,15 +56,15 @@ pub fn ui_ask_replace_ex(cmd: &mut CommandData, name: &mut String, size: Option<
         }
     }
     match choice {
-        AskRep::ReplaceAll => {
+        AskReplace::ReplaceAll => {
             cmd.overwrite = OverwriteMode::All;
-            AskRep::Replace
+            AskReplace::Replace
         }
-        AskRep::SkipAll => {
+        AskReplace::SkipAll => {
             cmd.overwrite = OverwriteMode::None;
-            AskRep::Skip
+            AskReplace::Skip
         }
-        AskRep::Rename => {
+        AskReplace::Rename => {
             if get_name_pos(&new_name) == 0 {
                 set_name(name, &new_name);
             } else {
@@ -73,14 +73,14 @@ pub fn ui_ask_replace_ex(cmd: &mut CommandData, name: &mut String, size: Option<
             if file_exist(name) {
                 return ui_ask_replace_ex(cmd, name, size, time, flags);
             }
-            AskRep::Replace
+            AskReplace::Replace
         }
-        AskRep::RenameAuto => {
+        AskReplace::RenameAuto => {
             if get_auto_renamed_name(name) {
                 cmd.overwrite = OverwriteMode::AutoRename;
-                return AskRep::Replace;
+                return AskReplace::Replace;
             }
-            AskRep::RenameAuto
+            AskReplace::RenameAuto
         }
         c => c,
     }
@@ -97,14 +97,14 @@ pub fn file_create(cmd: &mut CommandData, new_file: Option<&mut File>, name: &mu
             ask_flags |= UIASKREP_F_SRCFOLDER;
         }
         let choice = ui_ask_replace_ex(cmd, name, size, time, ask_flags);
-        if choice == AskRep::Replace {
+        if choice == AskReplace::Replace {
             break;
         }
-        if choice == AskRep::Skip {
+        if choice == AskReplace::Skip {
             return (false, true);
         }
-        if choice == AskRep::Cancel {
-            errhnd::exit(RARX_USERBREAK);
+        if choice == AskReplace::Cancel {
+            error_handler::exit(EXIT_INTERRUPTED);
         }
     }
     let mode = if write_only { FMF_WRITE | FMF_SHAREREAD } else { FMF_UPDATE | FMF_SHAREREAD };

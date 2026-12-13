@@ -2,8 +2,8 @@
 
 //! File wrapper used by archive processing.
 
-use crate::errhnd;
-use crate::timefn::RarTime;
+use crate::error_handler;
+use crate::time_ops::RarTime;
 use crate::unicode::to_path;
 use std::io::{Read, Seek, SeekFrom, Write};
 
@@ -108,7 +108,7 @@ impl File {
                 if e.kind() == std::io::ErrorKind::NotFound {
                     self.error_type = FileErrorType::NotFound;
                 }
-                errhnd::set_os_error(&e);
+                error_handler::set_os_error(&e);
                 false
             }
         }
@@ -116,7 +116,7 @@ impl File {
 
     pub fn t_open(&mut self, name: &str) {
         if !self.w_open(name) {
-            errhnd::exit(errhnd::RARX_OPEN);
+            error_handler::exit(error_handler::EXIT_OPEN_ERROR);
         }
     }
 
@@ -124,7 +124,7 @@ impl File {
         if self.open(name, FMF_READ) {
             return true;
         }
-        errhnd::open_error_msg("", name);
+        error_handler::open_error_msg("", name);
         false
     }
 
@@ -155,7 +155,7 @@ impl File {
                 true
             }
             Err(e) => {
-                errhnd::set_os_error(&e);
+                error_handler::set_os_error(&e);
                 self.h = Handle::None;
                 false
             }
@@ -166,7 +166,7 @@ impl File {
         if self.create(name, mode) {
             return true;
         }
-        errhnd::create_error_msg("", name);
+        error_handler::create_error_msg("", name);
         false
     }
 
@@ -188,11 +188,11 @@ impl File {
         if self.allow_delete_off {
             return false;
         }
-        crate::filefn::del_file(&self.file_name)
+        crate::file_ops::del_file(&self.file_name)
     }
 
     pub fn rename(&mut self, new_name: &str) -> bool {
-        let ok = new_name == self.file_name || crate::filefn::rename_file(&self.file_name, new_name);
+        let ok = new_name == self.file_name || crate::file_ops::rename_file(&self.file_name, new_name);
         if ok {
             self.file_name = new_name.to_string();
         }
@@ -257,12 +257,12 @@ impl File {
             match r {
                 Ok(()) => return true,
                 Err(e) => {
-                    errhnd::set_os_error(&e);
+                    error_handler::set_os_error(&e);
                     if !self.no_exceptions && !self.std_type {
-                        if errhnd::ask_repeat_write(&self.file_name, false) {
+                        if error_handler::ask_repeat_write(&self.file_name, false) {
                             continue;
                         }
-                        errhnd::write_error("", &self.file_name);
+                        error_handler::write_error("", &self.file_name);
                     }
                     return false;
                 }
@@ -299,7 +299,7 @@ impl File {
         match r {
             Ok(n) => n as i32,
             Err(e) => {
-                errhnd::set_os_error(&e);
+                error_handler::set_os_error(&e);
                 -1
             }
         }
@@ -342,7 +342,7 @@ impl File {
                     } else {
                         let mut ignore = false;
                         if self.read_error_mode == ReadErrorMode::Ask && !self.std_type && self.is_opened() {
-                            let (ig, retry, _quit) = errhnd::ask_repeat_read(&self.file_name);
+                            let (ig, retry, _quit) = error_handler::ask_repeat_read(&self.file_name);
                             ignore = ig;
                             if retry {
                                 continue;
@@ -352,7 +352,7 @@ impl File {
                             self.truncated_after_read_error = true;
                             return 0;
                         }
-                        errhnd::read_error(&self.file_name);
+                        error_handler::read_error(&self.file_name);
                     }
                 }
             }
@@ -371,7 +371,7 @@ impl File {
 
     pub fn seek(&mut self, offset: i64, method: i32) {
         if !self.raw_seek(offset, method) && !self.no_exceptions {
-            errhnd::seek_error(&self.file_name);
+            error_handler::seek_error(&self.file_name);
         }
     }
 
@@ -418,7 +418,7 @@ impl File {
             Handle::Disk(f) => match f.seek(pos) {
                 Ok(_) => true,
                 Err(e) => {
-                    errhnd::set_os_error(&e);
+                    error_handler::set_os_error(&e);
                     false
                 }
             },
@@ -429,7 +429,7 @@ impl File {
     pub fn tell(&mut self) -> i64 {
         if !self.is_opened() {
             if !self.no_exceptions {
-                errhnd::seek_error(&self.file_name);
+                error_handler::seek_error(&self.file_name);
             }
             return -1;
         }
@@ -501,7 +501,7 @@ impl File {
         let mut copied = 0i64;
         let mut left = length;
         loop {
-            crate::errhnd::wait();
+            crate::error_handler::wait();
             let n = match left {
                 Some(l) if l <= 0 => break,
                 Some(l) => (l as usize).min(buf.len()),

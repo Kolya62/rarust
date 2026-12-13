@@ -2,26 +2,26 @@
 
 //! Command line options and processing.
 
-use crate::consio::{self, eprintf, mprintf, MessageType, PasswordType, RarCharset, MAXPASSWORD};
-use crate::errhnd::{self, *};
+use crate::console::{self, eprintf, mprintf, MessageType, PasswordType, RarCharset, MAX_PASSWORD_LEN};
+use crate::error_handler::{self, *};
 use crate::find::{fast_find, FindData};
 use crate::hash::HashType;
-use crate::headers::{FileHeader, INT64NDF};
-use crate::loclang::*;
-use crate::matchfn::{cmp_name, MATCH_WILDSUBPATH};
-use crate::pathfn::*;
-use crate::strfn::*;
-use crate::strlist::StringList;
-use crate::timefn::RarTime;
-use crate::ui::{ui_msg, UiMsg};
+use crate::headers::{FileHeader, UNKNOWN_INT64};
+use crate::messages::*;
+use crate::pattern_match::{cmp_name, MATCH_WILDSUBPATH};
+use crate::path_ops::*;
+use crate::string_ops::*;
+use crate::string_list::StringList;
+use crate::time_ops::RarTime;
+use crate::ui::{ui_msg, UiMessage};
 use crate::wfmt;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub type CmdRef = Rc<RefCell<CommandData>>;
+pub type CommandRef = Rc<RefCell<CommandData>>;
 
-pub const DEF_CONFIG_NAME: &str = ".rarrc";
-pub const DEF_LOG_NAME: &str = ".rarlog";
+pub const DEFAULT_CONFIG_NAME: &str = ".rarrc";
+pub const DEFAULT_LOG_NAME: &str = ".rarlog";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum PathExclMode {
@@ -70,7 +70,7 @@ pub enum ExtTimeMode {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum QOpenMode {
+pub enum QuickOpenMode {
     None,
     #[default]
     Auto,
@@ -107,7 +107,7 @@ pub const SOLID_VOLUME_INDEPENDENT: u32 = 16;
 pub const SOLID_RESET: u32 = 32;
 pub const SOLID_BLOCK_SIZE: u32 = 64;
 
-pub const VOLSIZE_AUTO: i64 = INT64NDF;
+pub const VOLSIZE_AUTO: i64 = UNKNOWN_INT64;
 
 const DEFAULT_STORE_LIST: &str = "7z;arj;bz2;cab;gz;jpeg;jpg;lha;lz;lzh;mp3;rar;taz;tbz;tbz2;tgz;txz;xz;z;zip;zipx;zst;tzst";
 
@@ -121,7 +121,7 @@ pub struct CommandData {
     pub incl_attr_set: bool,
     pub win_size: u64,
     pub win_size_limit: u64,
-    pub qopen_mode: QOpenMode,
+    pub qopen_mode: QuickOpenMode,
     pub config_disabled: bool,
     pub comment_charset: RarCharset,
     pub filelist_charset: RarCharset,
@@ -163,7 +163,7 @@ pub struct CommandData {
     pub priority: i32,
     pub sleep_time: i32,
     /// Power mode after completing the command (-ioff).
-    pub shutdown: crate::winsys::PowerMode,
+    pub shutdown: crate::windows_sys::PowerMode,
     pub keep_broken: bool,
     pub allow_incompat_names: bool,
     /// Set NTFS compression for files compressed in the source file system (-oc).
@@ -242,7 +242,7 @@ impl CommandData {
             incl_attr_set: false,
             win_size: 0x2000000,
             win_size_limit: 0x100000000,
-            qopen_mode: QOpenMode::Auto,
+            qopen_mode: QuickOpenMode::Auto,
             config_disabled: false,
             comment_charset: RarCharset::Default,
             filelist_charset: RarCharset::Default,
@@ -308,8 +308,8 @@ impl CommandData {
             file_mtime_after_or: false,
             file_ctime_after_or: false,
             file_atime_after_or: false,
-            file_size_less: INT64NDF,
-            file_size_more: INT64NDF,
+            file_size_less: UNKNOWN_INT64,
+            file_size_more: UNKNOWN_INT64,
             lock: false,
             test: false,
             volume_pause: false,
@@ -344,7 +344,7 @@ impl CommandData {
         }
     }
 
-    pub fn into_ref(self) -> CmdRef {
+    pub fn into_ref(self) -> CommandRef {
         Rc::new(RefCell::new(self))
     }
 
@@ -361,10 +361,10 @@ impl CommandData {
     }
 
     fn set_password(&mut self, p: &str) {
-        if p.chars().count() >= MAXPASSWORD {
-            ui_msg(UiMsg::TruncPsw((MAXPASSWORD - 1) as u32));
+        if p.chars().count() >= MAX_PASSWORD_LEN {
+            ui_msg(UiMessage::TruncPsw((MAX_PASSWORD_LEN - 1) as u32));
         }
-        self.password = Some(p.chars().take(MAXPASSWORD - 1).collect());
+        self.password = Some(p.chars().take(MAX_PASSWORD_LEN - 1).collect());
     }
 
     /// Parse command line arguments, excluding program name.
@@ -413,7 +413,7 @@ impl CommandData {
             }
             if at(&c, 0) == 'P' {
                 self.msg_stream = MessageType::ErrOnly;
-                consio::set_console_msg_stream(MessageType::ErrOnly);
+                console::set_console_msg_stream(MessageType::ErrOnly);
             }
             return;
         }
@@ -511,7 +511,7 @@ impl CommandData {
 
     pub fn read_config(&mut self) {
         let mut list = StringList::new();
-        if read_text_file(DEF_CONFIG_NAME, &mut list, true, false) {
+        if read_text_file(DEFAULT_CONFIG_NAME, &mut list, true, false) {
             while let Some(s) = list.get_string() {
                 let s = s.trim_start_matches([' ', '\t']).to_string();
                 if wcsnicomp_eq(&s, "switches=", 9) {
@@ -547,15 +547,15 @@ impl CommandData {
             if Self::is_switch(at(&p, 0)) {
                 self.process_switch(&p[1..].iter().collect::<String>());
             } else {
-                mprintf(&wfmt!(MSwSyntaxError, par));
-                errhnd::exit(RARX_USERERROR);
+                mprintf(&wfmt!(MSG_SW_SYNTAX_ERROR, par));
+                error_handler::exit(EXIT_USAGE);
             }
         }
     }
 
     fn bad_switch(&self, sw: &str) -> ! {
-        mprintf(&wfmt!(MUnknownOption, sw));
-        errhnd::exit(RARX_USERERROR)
+        mprintf(&wfmt!(MSG_UNKNOWN_OPTION, sw));
+        error_handler::exit(EXIT_USAGE)
     }
 
     pub fn process_switch(&mut self, switch: &str) {
@@ -654,7 +654,7 @@ impl CommandData {
                     if at(&s, 2) != '\0' {
                         self.set_password(&tail(2));
                     } else if !self.password_set() {
-                        if let Some(p) = crate::consio::get_console_password(PasswordType::Global, "") {
+                        if let Some(p) = crate::console::get_console_password(PasswordType::Global, "") {
                             self.password = Some(p);
                         }
                         eprintf("\n");
@@ -665,25 +665,25 @@ impl CommandData {
             'I' => {
                 let t = tail(1);
                 if wcsnicomp_eq(&t, "LOG", 3) {
-                    self.log_name = if at(&s, 4) != '\0' { tail(4) } else { DEF_LOG_NAME.to_string() };
+                    self.log_name = if at(&s, 4) != '\0' { tail(4) } else { DEFAULT_LOG_NAME.to_string() };
                 } else if wcsnicomp_eq(&t, "SND", 3) {
                     self.sound = at(&s, 4) != '-';
                 } else if wcsicomp_eq(&t, "ERR") {
                     self.msg_stream = MessageType::Stderr;
-                    consio::set_console_msg_stream(MessageType::Stderr);
+                    console::set_console_msg_stream(MessageType::Stderr);
                 } else if wcsnicomp_eq(&t, "EML", 3) {
                     self.email_to = if at(&s, 4) != '\0' { tail(4) } else { "@".to_string() };
                 } else if wcsicomp_eq(&t, "M") {
                     self.verbose_output = true;
                 } else if wcsicomp_eq(&t, "NUL") {
                     self.msg_stream = MessageType::Null;
-                    consio::set_console_msg_stream(MessageType::Null);
+                    console::set_console_msg_stream(MessageType::Null);
                 } else if s1 == 'D' {
                     for &c in &s[2..] {
                         match toupperw(c) {
                             'Q' => {
                                 self.msg_stream = MessageType::ErrOnly;
-                                consio::set_console_msg_stream(MessageType::ErrOnly);
+                                console::set_console_msg_stream(MessageType::ErrOnly);
                             }
                             'C' => self.disable_copyright = true,
                             'D' => self.disable_done = true,
@@ -694,7 +694,7 @@ impl CommandData {
                         }
                     }
                 } else if wcsnicomp_eq(&t, "OFF", 3) {
-                    use crate::winsys::PowerMode;
+                    use crate::windows_sys::PowerMode;
                     match at(&s, 4) {
                         '\0' | '1' => self.shutdown = PowerMode::Off,
                         '2' => self.shutdown = PowerMode::Hibernate,
@@ -820,7 +820,7 @@ impl CommandData {
             },
             'P' => {
                 if at(&s, 1) == '\0' {
-                    if let Some(p) = crate::consio::get_console_password(PasswordType::Global, "") {
+                    if let Some(p) = crate::console::get_console_password(PasswordType::Global, "") {
                         self.password = Some(p);
                     }
                     eprintf("\n");
@@ -831,9 +831,9 @@ impl CommandData {
             'Q' => {
                 if s1 == 'O' {
                     match toupperw(at(&s, 2)) {
-                        '\0' => self.qopen_mode = QOpenMode::Auto,
-                        '-' => self.qopen_mode = QOpenMode::None,
-                        '+' => self.qopen_mode = QOpenMode::Always,
+                        '\0' => self.qopen_mode = QuickOpenMode::Auto,
+                        '-' => self.qopen_mode = QuickOpenMode::None,
+                        '+' => self.qopen_mode = QuickOpenMode::Always,
                         _ => self.bad_switch(switch),
                     }
                 } else {
@@ -856,7 +856,7 @@ impl CommandData {
                         }
                     }
                     if cfg!(windows) {
-                        crate::winsys::set_priority(self.priority, self.sleep_time);
+                        crate::windows_sys::set_priority(self.priority, self.sleep_time);
                     }
                 }
                 _ => {}
@@ -909,7 +909,7 @@ impl CommandData {
                         }
                         'D' => self.solid |= SOLID_VOLUME_DEPENDENT,
                         'I' => {
-                            consio::prohibit_console_input();
+                            console::prohibit_console_input();
                             self.use_stdin = if at(&s, 2) != '\0' { tail(2) } else { "stdin".to_string() };
                         }
                         'L' => {
@@ -945,7 +945,7 @@ impl CommandData {
                                     }
                                 }
                             }
-                            consio::set_console_redirect_charset(self.redirect_charset);
+                            console::set_console_redirect_charset(self.redirect_charset);
                         }
                         _ => self.bad_switch(switch),
                     }
@@ -986,7 +986,7 @@ impl CommandData {
             'Z' => {
                 self.comment_file = if at(&s, 1) == '\0' { "stdin".to_string() } else { tail(1) };
             }
-            '?' => self.out_help(RARX_SUCCESS),
+            '?' => self.out_help(EXIT_SUCCESS),
             _ => self.bad_switch(switch),
         }
     }
@@ -1131,7 +1131,7 @@ impl CommandData {
                 let (_, cmp_mask) = convert_path(&cur_mask);
                 let cm = chars(&cmp_mask);
                 if at(&cm, 0) == '*' && is_path_div(at(&cm, 1)) {
-                    cur_name = format!(".{}{}", CPATHDIVIDER, name);
+                    cur_name = format!(".{}{}", PATH_DIVIDER, name);
                 }
                 if cmp_name(&cmp_mask, &cur_name, match_mode) {
                     return true;
@@ -1170,13 +1170,13 @@ impl CommandData {
     }
 
     pub fn size_check(&self, size: i64) -> bool {
-        if size == INT64NDF {
+        if size == UNKNOWN_INT64 {
             return false;
         }
-        if self.file_size_less != INT64NDF && size >= self.file_size_less {
+        if self.file_size_less != UNKNOWN_INT64 && size >= self.file_size_less {
             return true;
         }
-        if self.file_size_more != INT64NDF && size <= self.file_size_more {
+        if self.file_size_more != UNKNOWN_INT64 && size <= self.file_size_more {
             return true;
         }
         false
@@ -1231,40 +1231,40 @@ impl CommandData {
             mprintf(&format!("{}\n", version));
             std::process::exit(0);
         }
-        mprintf(&wfmt!(MUCopyright, version));
+        mprintf(&wfmt!(MSG_U_COPYRIGHT, version));
     }
 
     pub fn out_help(&self, exit_code: i32) -> ! {
         self.out_title();
         let help: &[&str] = &[
-            MRARTitle1, MRARTitle2, MCHelpCmd, MCHelpCmdE, MCHelpCmdL, MCHelpCmdP, MCHelpCmdT, MCHelpCmdV, MCHelpCmdX,
-            MCHelpSw, MCHelpSwm, MCHelpSwAT, MCHelpSwAC, MCHelpSwAD, MCHelpSwAG, MCHelpSwAI, MCHelpSwAP, MCHelpSwCm,
-            MCHelpSwCFGm, MCHelpSwCL, MCHelpSwCU, MCHelpSwDA, MCHelpSwDH, MCHelpSwEP, MCHelpSwEP3, MCHelpSwEP4,
-            MCHelpSwF, MCHelpSwIDP, MCHelpSwIERR, MCHelpSwINUL, MCHelpSwIOFF, MCHelpSwKB, MCHelpSwME, MCHelpSwMLP,
-            MCHelpSwN, MCHelpSwNa, MCHelpSwNal, MCHelpSwO, MCHelpSwOC, MCHelpSwOL, MCHelpSwOM, MCHelpSwOP,
-            MCHelpSwOR, MCHelpSwOW, MCHelpSwP, MCHelpSwR, MCHelpSwRI, MCHelpSwSC, MCHelpSwSI, MCHelpSwSL,
-            MCHelpSwTA, MCHelpSwTB, MCHelpSwTN, MCHelpSwTO, MCHelpSwTS, MCHelpSwU, MCHelpSwVUnr, MCHelpSwVER,
-            MCHelpSwVP, MCHelpSwX, MCHelpSwXa, MCHelpSwXal, MCHelpSwY,
+            MSG_RAR_TITLE1, MSG_RAR_TITLE2, MSG_C_HELP_CMD, MSG_C_HELP_CMD_E, MSG_C_HELP_CMD_L, MSG_C_HELP_CMD_P, MSG_C_HELP_CMD_T, MSG_C_HELP_CMD_V, MSG_C_HELP_CMD_X,
+            MSG_C_HELP_SW, MSG_C_HELP_SWM, MSG_C_HELP_SW_AT, MSG_C_HELP_SW_AC, MSG_C_HELP_SW_AD, MSG_C_HELP_SW_AG, MSG_C_HELP_SW_AI, MSG_C_HELP_SW_AP, MSG_C_HELP_SW_CM,
+            MSG_C_HELP_SW_CF_GM, MSG_C_HELP_SW_CL, MSG_C_HELP_SW_CU, MSG_C_HELP_SW_DA, MSG_C_HELP_SW_DH, MSG_C_HELP_SW_EP, MSG_C_HELP_SW_EP3, MSG_C_HELP_SW_EP4,
+            MSG_C_HELP_SW_F, MSG_C_HELP_SW_IDP, MSG_C_HELP_SW_IERR, MSG_C_HELP_SW_INUL, MSG_C_HELP_SW_IOFF, MSG_C_HELP_SW_KB, MSG_C_HELP_SW_ME, MSG_C_HELP_SW_MLP,
+            MSG_C_HELP_SW_N, MSG_C_HELP_SW_NA, MSG_C_HELP_SW_NAL, MSG_C_HELP_SW_O, MSG_C_HELP_SW_OC, MSG_C_HELP_SW_OL, MSG_C_HELP_SW_OM, MSG_C_HELP_SW_OP,
+            MSG_C_HELP_SW_OR, MSG_C_HELP_SW_OW, MSG_C_HELP_SW_P, MSG_C_HELP_SW_R, MSG_C_HELP_SW_RI, MSG_C_HELP_SW_SC, MSG_C_HELP_SW_SI, MSG_C_HELP_SW_SL,
+            MSG_C_HELP_SW_TA, MSG_C_HELP_SW_TB, MSG_C_HELP_SW_TN, MSG_C_HELP_SW_TO, MSG_C_HELP_SW_TS, MSG_C_HELP_SW_U, MSG_C_HELP_SW_V_UNR, MSG_C_HELP_SW_VER,
+            MSG_C_HELP_SW_VP, MSG_C_HELP_SW_X, MSG_C_HELP_SW_XA, MSG_C_HELP_SW_XAL, MSG_C_HELP_SW_Y,
         ];
         let win32_only: &[&str] = &[
-            MCHelpSwIEML, MCHelpSwVD, MCHelpSwAO, MCHelpSwOS, MCHelpSwIOFF, MCHelpSwEP2, MCHelpSwMLP, MCHelpSwOC,
-            MCHelpSwONI, MCHelpSwDR, MCHelpSwRI,
+            MSG_C_HELP_SW_IEML, MSG_C_HELP_SW_VD, MSG_C_HELP_SW_AO, MSG_C_HELP_SW_OS, MSG_C_HELP_SW_IOFF, MSG_C_HELP_SW_EP2, MSG_C_HELP_SW_MLP, MSG_C_HELP_SW_OC,
+            MSG_C_HELP_SW_ONI, MSG_C_HELP_SW_DR, MSG_C_HELP_SW_RI,
         ];
         for &h in help {
             if !cfg!(windows) && win32_only.contains(&h) {
                 continue;
             }
-            if cfg!(unix) && h == MRARTitle2 {
-                mprintf(MFwrSlTitle2);
+            if cfg!(unix) && h == MSG_RAR_TITLE2 {
+                mprintf(MSG_FWR_SL_TITLE2);
                 continue;
             }
-            if !cfg!(windows) && (h == MCHelpSwOM || h == MCHelpSwAC) {
+            if !cfg!(windows) && (h == MSG_C_HELP_SW_OM || h == MSG_C_HELP_SW_AC) {
                 continue;
             }
             mprintf(h);
         }
         mprintf("\n");
-        errhnd::exit(exit_code)
+        error_handler::exit(exit_code)
     }
 
     pub fn add_arc_name(&mut self, name: &str) {
@@ -1366,7 +1366,7 @@ pub fn read_text_file(name: &str, list: &mut StringList, config: bool, abort_on_
         let ok = if abort_on_error { src.w_open(&file_name) } else { src.open(&file_name, 0) };
         if !ok {
             if abort_on_error {
-                errhnd::exit(RARX_OPEN);
+                error_handler::exit(EXIT_OPEN_ERROR);
             }
             return false;
         }

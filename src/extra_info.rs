@@ -3,14 +3,14 @@
 //! Extra file information: links and Unix owners.
 
 use crate::archive::{Archive, RarFormat};
-use crate::cmddata::{CommandData, ExtTimeMode};
-use crate::errhnd::*;
-use crate::filefn::*;
+use crate::command_data::{CommandData, ExtTimeMode};
+use crate::error_handler::*;
+use crate::file_ops::*;
 use crate::find::{fast_find, FindData};
 use crate::headers::*;
-use crate::pathfn::*;
-use crate::rdwrfn::ComprDataIO;
-use crate::ui::{ui_msg, UiMsg};
+use crate::path_ops::*;
+use crate::data_io::DataIo;
+use crate::ui::{ui_msg, UiMessage};
 use crate::unicode::{char_to_wide, to_path, wide_to_char};
 
 /// Current process umask. Read from /proc in Linux, 022 otherwise.
@@ -95,7 +95,7 @@ fn extract_acl(arc: &mut Archive, file_name: &str) {
         return;
     }
     let an = arc.file_name().to_string();
-    crate::winsys::set_acl(&an, file_name, &data);
+    crate::windows_sys::set_acl(&an, file_name, &data);
 }
 
 /// Check if the current user is administrator. Always false outside of
@@ -112,41 +112,41 @@ fn extract_acl20(arc: &mut Archive, file_name: &str) {
     let an = arc.file_name().to_string();
     let h = arc.ea_head.clone();
     if arc.broken_header || h.unp_size > MAX_ACL_SIZE {
-        ui_msg(UiMsg::AclBroken(an, file_name.to_string()));
-        set_error_code(RARX_CRC);
+        ui_msg(UiMessage::AclBroken(an, file_name.to_string()));
+        set_error_code(EXIT_CRC_ERROR);
         return;
     }
     if h.method < 0x31 || h.method > 0x35 || h.unp_ver as u32 > VER_PACK {
-        ui_msg(UiMsg::AclUnknown(an, file_name.to_string()));
-        set_error_code(RARX_WARNING);
+        ui_msg(UiMessage::AclUnknown(an, file_name.to_string()));
+        set_error_code(EXIT_WARNING);
         return;
     }
     let (data, crc) = arc.unpack_old_sub(h.sub.data_size, h.unp_size, h.unp_ver, None);
     if crc != h.ea_crc {
-        ui_msg(UiMsg::AclBroken(an, file_name.to_string()));
-        set_error_code(RARX_CRC);
+        ui_msg(UiMessage::AclBroken(an, file_name.to_string()));
+        set_error_code(EXIT_CRC_ERROR);
         return;
     }
-    crate::winsys::set_acl(&an, file_name, &data);
+    crate::windows_sys::set_acl(&an, file_name, &data);
 }
 
 fn extract_streams20(arc: &mut Archive, file_name: &str) {
     let an = arc.file_name().to_string();
     if arc.broken_header {
-        ui_msg(UiMsg::StreamBroken(an, file_name.to_string()));
-        set_error_code(RARX_CRC);
+        ui_msg(UiMessage::StreamBroken(an, file_name.to_string()));
+        set_error_code(EXIT_CRC_ERROR);
         return;
     }
     let h = arc.stream_head.clone();
     if h.method < 0x31 || h.method > 0x35 || h.unp_ver as u32 > VER_PACK {
-        ui_msg(UiMsg::StreamUnknown(an, file_name.to_string()));
-        set_error_code(RARX_WARNING);
+        ui_msg(UiMessage::StreamUnknown(an, file_name.to_string()));
+        set_error_code(EXIT_WARNING);
         return;
     }
     let stream_name = char_to_wide(&h.stream_name);
     if !stream_name.starts_with(':') || stream_name.contains(['\\', '/']) {
-        ui_msg(UiMsg::StreamBroken(an, file_name.to_string()));
-        set_error_code(RARX_CRC);
+        ui_msg(UiMessage::StreamBroken(an, file_name.to_string()));
+        set_error_code(EXIT_CRC_ERROR);
         return;
     }
     // Convert single character names like f:stream to .\f:stream to
@@ -154,7 +154,7 @@ fn extract_streams20(arc: &mut Archive, file_name: &str) {
     let full = if file_name.chars().count() == 1 { format!(".\\{}", file_name) } else { file_name.to_string() } + &stream_name;
     // Can't easily read RAR 2.0 stream data here, so if we already propagated
     // the archive Mark of the Web to extracted file, do not overwrite it.
-    if arc.motw.is_name_conflicting(&stream_name) || is_ntfs_prohibited_stream(&stream_name) {
+    if arc.mark_of_the_web.is_name_conflicting(&stream_name) || is_ntfs_prohibited_stream(&stream_name) {
         return;
     }
     let mut fd = FindData::default();
@@ -166,8 +166,8 @@ fn extract_streams20(arc: &mut Archive, file_name: &str) {
     if f.w_create(&full, crate::file::FMF_WRITE) {
         let (_, crc) = arc.unpack_old_sub(h.sub.data_size, h.unp_size, h.unp_ver, Some(&mut f));
         if crc != h.stream_crc {
-            ui_msg(UiMsg::StreamBroken(an, stream_name));
-            set_error_code(RARX_CRC);
+            ui_msg(UiMessage::StreamBroken(an, stream_name));
+            set_error_code(EXIT_CRC_ERROR);
         } else {
             f.close();
         }
@@ -240,23 +240,23 @@ pub fn extract_unix_owner30(arc: &mut Archive, file_name: &str) {
     let uid = match getpwnam(owner) {
         Some(u) => u,
         None => {
-            ui_msg(UiMsg::UOwnerGetOwnerId(arc_name, char_to_wide(owner)));
-            set_error_code(RARX_WARNING);
+            ui_msg(UiMessage::UOwnerGetOwnerId(arc_name, char_to_wide(owner)));
+            set_error_code(EXIT_WARNING);
             return;
         }
     };
     let gid = match getgrnam(&group) {
         Some(g) => g,
         None => {
-            ui_msg(UiMsg::UOwnerGetGroupId(arc_name, char_to_wide(&group)));
-            set_error_code(RARX_WARNING);
+            ui_msg(UiMessage::UOwnerGetGroupId(arc_name, char_to_wide(&group)));
+            set_error_code(EXIT_WARNING);
             return;
         }
     };
     let attr = get_file_attr(file_name);
     if !lchown(file_name, uid, gid) {
-        ui_msg(UiMsg::UOwnerSet(arc_name, file_name.to_string()));
-        set_error_code(RARX_CREATE);
+        ui_msg(UiMessage::UOwnerSet(arc_name, file_name.to_string()));
+        set_error_code(EXIT_CREATE_ERROR);
     }
     set_file_attr(file_name, attr);
 }
@@ -268,8 +268,8 @@ pub fn set_unix_owner(arc: &mut Archive, file_name: &str) {
         match getpwnam(&hd.unix_owner_name) {
             None => {
                 if !hd.unix_owner_numeric {
-                    ui_msg(UiMsg::UOwnerGetOwnerId(arc_name, char_to_wide(&hd.unix_owner_name)));
-                    set_error_code(RARX_WARNING);
+                    ui_msg(UiMessage::UOwnerGetOwnerId(arc_name, char_to_wide(&hd.unix_owner_name)));
+                    set_error_code(EXIT_WARNING);
                     return;
                 }
             }
@@ -280,8 +280,8 @@ pub fn set_unix_owner(arc: &mut Archive, file_name: &str) {
         match getgrnam(&hd.unix_group_name) {
             None => {
                 if !hd.unix_group_numeric {
-                    ui_msg(UiMsg::UOwnerGetGroupId(arc_name, char_to_wide(&hd.unix_group_name)));
-                    set_error_code(RARX_WARNING);
+                    ui_msg(UiMessage::UOwnerGetGroupId(arc_name, char_to_wide(&hd.unix_group_name)));
+                    set_error_code(EXIT_WARNING);
                     return;
                 }
             }
@@ -289,8 +289,8 @@ pub fn set_unix_owner(arc: &mut Archive, file_name: &str) {
         }
     }
     if !lchown(file_name, hd.unix_owner_id, hd.unix_group_id) {
-        ui_msg(UiMsg::UOwnerSet(arc_name, file_name.to_string()));
-        set_error_code(RARX_CREATE);
+        ui_msg(UiMessage::UOwnerSet(arc_name, file_name.to_string()));
+        set_error_code(EXIT_CREATE_ERROR);
     }
 }
 
@@ -375,10 +375,10 @@ fn unix_symlink(cmd: &CommandData, target: &[u8], link_name: &str) -> bool {
             Err(e) => {
                 set_os_error(&e);
                 if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    ui_msg(UiMsg::ULinkExist(link_name.to_string()));
+                    ui_msg(UiMessage::ULinkExist(link_name.to_string()));
                 } else {
-                    ui_msg(UiMsg::SLinkCreate(String::new(), link_name.to_string()));
-                    set_error_code(RARX_WARNING);
+                    ui_msg(UiMessage::SLinkCreate(String::new(), link_name.to_string()));
+                    set_error_code(EXIT_WARNING);
                 }
                 false
             }
@@ -387,7 +387,7 @@ fn unix_symlink(cmd: &CommandData, target: &[u8], link_name: &str) -> bool {
     #[cfg(not(unix))]
     {
         let _ = target;
-        ui_msg(UiMsg::SLinkCreate(String::new(), link_name.to_string()));
+        ui_msg(UiMessage::SLinkCreate(String::new(), link_name.to_string()));
         false
     }
 }
@@ -406,7 +406,7 @@ fn safe_char_to_wide(src: &[u8]) -> Option<String> {
     }
 }
 
-fn extract_unix_link30(cmd: &CommandData, io: &mut ComprDataIO, arc: &mut Archive, link_name: &str, up_link: &mut bool) -> bool {
+fn extract_unix_link30(cmd: &CommandData, io: &mut DataIo, arc: &mut Archive, link_name: &str, up_link: &mut bool) -> bool {
     if !is_link(arc.file_head.file_attr) {
         return false;
     }
@@ -431,10 +431,10 @@ fn extract_unix_link30(cmd: &CommandData, io: &mut ComprDataIO, arc: &mut Archiv
         None => return false,
     };
     if !cmd.absolute_links
-        && (target_w.starts_with(CPATHDIVIDER) || !is_relative_symlink_safe(cmd, &arc.file_head.file_name, link_name, &target_w))
+        && (target_w.starts_with(PATH_DIVIDER) || !is_relative_symlink_safe(cmd, &arc.file_head.file_name, link_name, &target_w))
     {
-        ui_msg(UiMsg::SkipUnsafeLink(arc.file_head.file_name.clone(), target_w));
-        set_error_code(RARX_WARNING);
+        ui_msg(UiMessage::SkipUnsafeLink(arc.file_head.file_name.clone(), target_w));
+        set_error_code(EXIT_WARNING);
         return false;
     }
     *up_link = target.windows(2).any(|w| w == b"..");
@@ -443,7 +443,7 @@ fn extract_unix_link30(cmd: &CommandData, io: &mut ComprDataIO, arc: &mut Archiv
 
 fn extract_unix_link50(cmd: &CommandData, name: &str, hd: &FileHeader) -> bool {
     let mut target = wide_to_char(&hd.redir_name);
-    if hd.redir_type == FsRedir::WinSymlink || hd.redir_type == FsRedir::Junction {
+    if hd.redir_type == FsRedirect::WinSymlink || hd.redir_type == FsRedirect::Junction {
         // Windows absolute path links, such as \??\C:\dir, cannot be created
         // in Unix. Only relative Windows links are converted.
         if target.starts_with(b"\\??\\") || target.starts_with(b"/??/") {
@@ -459,15 +459,15 @@ fn extract_unix_link50(cmd: &CommandData, name: &str, hd: &FileHeader) -> bool {
         Some(t) => t,
         None => return false,
     };
-    if !cmd.absolute_links && (target_w.starts_with(CPATHDIVIDER) || !is_relative_symlink_safe(cmd, &hd.file_name, name, &target_w)) {
-        ui_msg(UiMsg::SkipUnsafeLink(hd.file_name.clone(), target_w));
-        set_error_code(RARX_WARNING);
+    if !cmd.absolute_links && (target_w.starts_with(PATH_DIVIDER) || !is_relative_symlink_safe(cmd, &hd.file_name, name, &target_w)) {
+        ui_msg(UiMessage::SkipUnsafeLink(hd.file_name.clone(), target_w));
+        set_error_code(EXIT_WARNING);
         return false;
     }
     unix_symlink(cmd, &target, name)
 }
 
-pub fn extract_symlink(cmd: &CommandData, io: &mut ComprDataIO, arc: &mut Archive, link_name: &str, up_link: &mut bool) -> bool {
+pub fn extract_symlink(cmd: &CommandData, io: &mut DataIo, arc: &mut Archive, link_name: &str, up_link: &mut bool) -> bool {
     *up_link = true;
     if arc.format == RarFormat::Rar50 {
         *up_link = arc.file_head.redir_name.contains("..");
@@ -497,10 +497,10 @@ fn create_windows_link(cmd: &CommandData, name: &str, hd: &FileHeader) -> bool {
         target = format!("\\{}", &target[3..]);
     }
     if !cmd.absolute_links
-        && (win_prefix || is_full_path(subst) || hd.redir_type == FsRedir::Junction || !is_relative_symlink_safe(cmd, &hd.file_name, name, subst))
+        && (win_prefix || is_full_path(subst) || hd.redir_type == FsRedirect::Junction || !is_relative_symlink_safe(cmd, &hd.file_name, name, subst))
     {
-        ui_msg(UiMsg::SkipUnsafeLink(hd.file_name.clone(), hd.redir_name.clone()));
-        set_error_code(RARX_WARNING);
+        ui_msg(UiMessage::SkipUnsafeLink(hd.file_name.clone(), hd.redir_name.clone()));
+        set_error_code(EXIT_WARNING);
         return false;
     }
     create_path(name, true, cmd.disable_names);
@@ -521,16 +521,16 @@ fn create_windows_link(cmd: &CommandData, name: &str, hd: &FileHeader) -> bool {
             set_file_attr(name, hd.file_attr);
         }
     };
-    if hd.redir_type == FsRedir::Junction {
+    if hd.redir_type == FsRedirect::Junction {
         // Junctions have no creation API, so write the reparse point data
         // to an empty directory.
         if let Err(e) = std::fs::create_dir(to_path(name)) {
             set_os_error(&e);
-            ui_msg(UiMsg::DirCreate(String::new(), name.to_string()));
-            set_error_code(RARX_CREATE);
+            ui_msg(UiMessage::DirCreate(String::new(), name.to_string()));
+            set_error_code(EXIT_CREATE_ERROR);
             return false;
         }
-        if !crate::winsys::create_reparse_point(name, true, subst, &target, win_prefix, true) {
+        if !crate::windows_sys::create_reparse_point(name, true, subst, &target, win_prefix, true) {
             return false;
         }
         link_done(name);
@@ -554,13 +554,13 @@ fn create_windows_link(cmd: &CommandData, name: &str, hd: &FileHeader) -> bool {
         }
         Err(e) => {
             set_os_error(&e);
-            ui_msg(UiMsg::SLinkCreate(String::new(), name.to_string()));
-            if matches!(e.raw_os_error(), Some(5) | Some(1314)) && !crate::extinfo::is_user_admin() {
+            ui_msg(UiMessage::SLinkCreate(String::new(), name.to_string()));
+            if matches!(e.raw_os_error(), Some(5) | Some(1314)) && !crate::extra_info::is_user_admin() {
                 // ERROR_ACCESS_DENIED or ERROR_PRIVILEGE_NOT_HELD.
-                ui_msg(UiMsg::NeedAdmin);
+                ui_msg(UiMessage::NeedAdmin);
             }
             sys_err_msg();
-            set_error_code(RARX_CREATE);
+            set_error_code(EXIT_CREATE_ERROR);
             false
         }
     }
@@ -570,18 +570,18 @@ fn create_windows_link(cmd: &CommandData, name: &str, hd: &FileHeader) -> bool {
 fn extract_streams(cmd: &CommandData, arc: &mut Archive, file_name: &str) {
     let stream_name = get_stream_name_ntfs(arc);
     if !stream_name.starts_with(':') || stream_name.contains(['\\', '/']) {
-        ui_msg(UiMsg::StreamBroken(arc.file_name().to_string(), file_name.to_string()));
-        set_error_code(RARX_CRC);
+        ui_msg(UiMessage::StreamBroken(arc.file_name().to_string(), file_name.to_string()));
+        set_error_code(EXIT_CRC_ERROR);
         return;
     }
     let full = format!("{}{}", file_name, stream_name);
     if cmd.test {
         if !cmd.disable_names {
-            crate::consio::mprintf(&crate::wfmt!(crate::loclang::MExtrTestFile, full.as_str()));
+            crate::console::mprintf(&crate::wfmt!(crate::messages::MSG_EXTR_TEST_FILE, full.as_str()));
         }
         let mut f = crate::file::File::new();
         if arc.read_sub_data(false, Some(&mut f), true).0 && !cmd.disable_names && !cmd.disable_percentage {
-            crate::consio::mprintf(&crate::wfmt!(" %s", crate::loclang::MOk));
+            crate::console::mprintf(&crate::wfmt!(" %s", crate::messages::MSG_OK));
         }
         return;
     }
@@ -589,9 +589,9 @@ fn extract_streams(cmd: &CommandData, arc: &mut Archive, file_name: &str) {
     // If we already propagated the archive Mark of the Web to extracted file,
     // overwrite it only if file zone is stricter.
     let mut parsed_motw = Vec::new();
-    if arc.motw.is_name_conflicting(&stream_name) {
+    if arc.mark_of_the_web.is_name_conflicting(&stream_name) {
         let (ok, mut file_motw) = arc.read_sub_data(true, None, false);
-        if !ok || !arc.motw.is_file_stream_more_secure(&mut file_motw) {
+        if !ok || !arc.mark_of_the_web.is_file_stream_more_secure(&mut file_motw) {
             return;
         }
         parsed_motw = file_motw;
@@ -608,7 +608,7 @@ fn extract_streams(cmd: &CommandData, arc: &mut Archive, file_name: &str) {
     if f.w_create(&full, crate::file::FMF_UPDATE | crate::file::FMF_SHAREREAD) {
         f.set_allow_delete(!cmd.keep_broken);
         if !cmd.disable_names {
-            crate::consio::mprintf(&crate::wfmt!(crate::loclang::MExtrFile, full.as_str()));
+            crate::console::mprintf(&crate::wfmt!(crate::messages::MSG_EXTR_FILE, full.as_str()));
         }
         if !parsed_motw.is_empty() {
             // The archive zone is either missing or less strict than file one.
@@ -619,7 +619,7 @@ fn extract_streams(cmd: &CommandData, arc: &mut Archive, file_name: &str) {
             f.keep();
             f.close();
             if !cmd.disable_names && !cmd.disable_percentage {
-                crate::consio::mprintf(&crate::wfmt!(" %s", crate::loclang::MOk));
+                crate::console::mprintf(&crate::wfmt!(" %s", crate::messages::MSG_OK));
             }
         }
     }
@@ -633,9 +633,9 @@ fn extract_streams(cmd: &CommandData, arc: &mut Archive, file_name: &str) {
 
 pub fn extract_hardlink(cmd: &CommandData, name_new: &str, name_existing: &str) -> bool {
     if !file_exist(name_existing) {
-        ui_msg(UiMsg::HLinkCreate(name_new.to_string()));
-        ui_msg(UiMsg::NoLinkTarget);
-        set_error_code(RARX_CREATE);
+        ui_msg(UiMessage::HLinkCreate(name_new.to_string()));
+        ui_msg(UiMessage::NoLinkTarget);
+        set_error_code(EXIT_CREATE_ERROR);
         return false;
     }
     create_path(name_new, true, cmd.disable_names);
@@ -643,9 +643,9 @@ pub fn extract_hardlink(cmd: &CommandData, name_new: &str, name_existing: &str) 
         Ok(()) => true,
         Err(e) => {
             set_os_error(&e);
-            ui_msg(UiMsg::HLinkCreate(name_new.to_string()));
+            ui_msg(UiMessage::HLinkCreate(name_new.to_string()));
             sys_err_msg();
-            set_error_code(RARX_CREATE);
+            set_error_code(EXIT_CREATE_ERROR);
             false
         }
     }

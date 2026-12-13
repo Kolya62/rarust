@@ -2,9 +2,9 @@
 
 //! File search.
 
-use crate::matchfn::{cmp_name, MATCH_NAMES};
-use crate::pathfn::{get_name_pos, point_to_name, remove_name_from_path};
-use crate::timefn::RarTime;
+use crate::pattern_match::{cmp_name, MATCH_NAMES};
+use crate::path_ops::{get_name_pos, point_to_name, remove_name_from_path};
+use crate::time_ops::RarTime;
 use crate::unicode::{from_os, to_path};
 
 #[derive(Clone, Debug, Default)]
@@ -79,8 +79,8 @@ pub fn fast_find(name: &str, fd: &mut FindData, get_sym_link: bool) -> bool {
             fill_times(&m, fd);
             fd.name = name.to_string();
             fd.flags = 0;
-            fd.is_dir = crate::filefn::is_dir(fd.file_attr);
-            fd.is_link = crate::filefn::is_link(fd.file_attr) || m.file_type().is_symlink();
+            fd.is_dir = crate::file_ops::is_dir(fd.file_attr);
+            fd.is_link = crate::file_ops::is_link(fd.file_attr) || m.file_type().is_symlink();
             true
         }
         Err(e) => {
@@ -141,7 +141,7 @@ impl FindFile {
                 let mut full = self.mask[..get_name_pos(&self.mask)].to_string();
                 full.push_str(&name);
                 if !fast_find(&full, fd, get_sym_link) {
-                    crate::errhnd::open_error_msg("", &full);
+                    crate::error_handler::open_error_msg("", &full);
                     continue;
                 }
                 fd.name = full;

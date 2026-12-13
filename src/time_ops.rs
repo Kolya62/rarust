@@ -9,7 +9,7 @@ use crate::tz;
 const NS: u64 = 1_000_000_000;
 /// Nanoseconds from 1601-01-01 to 1970-01-01.
 const UNIX_EPOCH_NS: u64 = 11_644_473_600 * NS;
-/// Units of `RarLocalTime::reminder` per second.
+/// Units of `LocalTime::reminder` per second.
 pub const REMINDER_PRECISION: u32 = NS as u32;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -20,7 +20,7 @@ pub struct RarTime {
 /// Broken down local time. `reminder` is the fraction of the second in
 /// nanoseconds.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct RarLocalTime {
+pub struct LocalTime {
     pub year: u32,
     pub month: u32,
     pub day: u32,
@@ -68,14 +68,14 @@ impl RarTime {
         self.ns = self.ns.wrapping_add(ns as u64);
     }
 
-    pub fn get_local(&self) -> RarLocalTime {
+    pub fn get_local(&self) -> LocalTime {
         let secs = (self.get_unix_ns() as i64).div_euclid(NS as i64);
         let local = secs + tz::local_offset(secs);
         let days = local.div_euclid(86400);
         let in_day = local.rem_euclid(86400) as u32;
         let (year, month, day) = tz::civil_from_days(days);
         let year_start = tz::timegm(year, 1, 1, 0, 0, 0).div_euclid(86400);
-        RarLocalTime {
+        LocalTime {
             year: year as u32,
             month,
             day,
@@ -89,7 +89,7 @@ impl RarTime {
         }
     }
 
-    pub fn set_local(&mut self, lt: &RarLocalTime) {
+    pub fn set_local(&mut self, lt: &LocalTime) {
         let secs = tz::mktime(lt.year as i64, lt.month, lt.day, lt.hour as i64, lt.minute as i64, lt.second as i64);
         self.set_unix(secs);
         self.ns = self.ns.wrapping_add(lt.reminder as u64);
@@ -105,7 +105,7 @@ impl RarTime {
 
     pub fn set_dos(&mut self, dos: u32) {
         let field = |shift: u32, bits: u32| (dos >> shift) & ((1 << bits) - 1);
-        self.set_local(&RarLocalTime {
+        self.set_local(&LocalTime {
             second: field(0, 5) * 2,
             minute: field(5, 6),
             hour: field(11, 5),
@@ -143,7 +143,7 @@ impl RarTime {
             }
         }
         let one_if_zero = |v: i64| if v == 0 { 1 } else { v as u32 };
-        self.set_local(&RarLocalTime {
+        self.set_local(&LocalTime {
             year: f[0] as u32,
             month: one_if_zero(f[1]),
             day: one_if_zero(f[2]),

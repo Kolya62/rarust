@@ -181,7 +181,7 @@ unsafe extern "system" fn ctrl_handler(sig: u32) -> BOOL {
     if sig == CTRL_LOGOFF_EVENT {
         return 1;
     }
-    crate::errhnd::process_signal();
+    crate::error_handler::process_signal();
     1
 }
 
@@ -299,7 +299,7 @@ pub const DACL_SECURITY_INFORMATION: u32 = 4;
 pub const SACL_SECURITY_INFORMATION: u32 = 8;
 
 /// Set self-relative security descriptor for file. The descriptor must be
-/// checked with `winsys::valid_relative_sd` before.
+/// checked with `windows_sys::valid_relative_sd` before.
 pub fn set_file_security(name: &str, si: u32, sd: &[u8]) -> Result<(), u32> {
     // Copy to 4 byte aligned memory required for descriptor structures.
     let mut aligned = vec![0u32; sd.len().div_ceil(4)];

@@ -3,19 +3,19 @@
 //! List archive contents.
 
 use crate::archive::{Archive, RarFormat};
-use crate::cmddata::{CmdRef, VOLSIZE_AUTO};
-use crate::consio::mprintf;
+use crate::command_data::{CommandRef, VOLSIZE_AUTO};
+use crate::console::mprintf;
 use crate::hash::HashType;
 use crate::headers::*;
-use crate::loclang::*;
-use crate::matchfn::MATCH_WILDSUBPATH;
-use crate::pathfn::parse_version_file_name;
-use crate::strfn::bin_to_hex;
+use crate::messages::*;
+use crate::pattern_match::MATCH_WILDSUBPATH;
+use crate::path_ops::parse_version_file_name;
+use crate::string_ops::bin_to_hex;
 use crate::ui::to_percent_unlim;
 use crate::unicode::char_to_wide;
 use crate::wfmt;
 
-pub fn list_archive(cmd: &CmdRef) {
+pub fn list_archive(cmd: &CommandRef) {
     let mut sum_pack: i64 = 0;
     let mut sum_unp: i64 = 0;
     let mut arc_count = 0u32;
@@ -54,8 +54,8 @@ pub fn list_archive(cmd: &CmdRef) {
                 let mut title_shown = false;
                 if !bare {
                     arc.view_comment();
-                    mprintf(&wfmt!("\n%s: %s", MListArchive, arc.file_name()));
-                    mprintf(&wfmt!("\n%s: ", MListDetails));
+                    mprintf(&wfmt!("\n%s: %s", MSG_LIST_ARCHIVE, arc.file_name()));
+                    mprintf(&wfmt!("\n%s: ", MSG_LIST_DETAILS));
                     let fmt = match arc.format {
                         RarFormat::Rar14 => "RAR 1.4",
                         RarFormat::Rar15 => "RAR 1.5",
@@ -63,56 +63,56 @@ pub fn list_archive(cmd: &CmdRef) {
                     };
                     mprintf(fmt);
                     if arc.solid {
-                        mprintf(&wfmt!(", %s", MListSolid));
+                        mprintf(&wfmt!(", %s", MSG_LIST_SOLID));
                     }
                     if arc.sfx_size > 0 {
-                        mprintf(&wfmt!(", %s", MListSFX));
+                        mprintf(&wfmt!(", %s", MSG_LIST_SFX));
                     }
                     if arc.volume {
                         if arc.format == RarFormat::Rar50 {
                             mprintf(", ");
-                            mprintf(&wfmt!(MVolumeNumber, arc.vol_number + 1));
+                            mprintf(&wfmt!(MSG_VOLUME_NUMBER, arc.vol_number + 1));
                         } else {
-                            mprintf(&wfmt!(", %s", MListVolume));
+                            mprintf(&wfmt!(", %s", MSG_LIST_VOLUME));
                         }
                     }
                     if arc.protected {
-                        mprintf(&wfmt!(", %s", MListRR));
+                        mprintf(&wfmt!(", %s", MSG_LIST_RR));
                     }
                     if arc.locked {
-                        mprintf(&wfmt!(", %s", MListLock));
+                        mprintf(&wfmt!(", %s", MSG_LIST_LOCK));
                     }
                     if arc.encrypted {
-                        mprintf(&wfmt!(", %s", MListEncHead));
+                        mprintf(&wfmt!(", %s", MSG_LIST_ENC_HEAD));
                     }
                     if !arc.main_head.orig_name.is_empty() {
-                        mprintf(&wfmt!("\n%s: %s", MOrigName, arc.main_head.orig_name.as_str()));
+                        mprintf(&wfmt!("\n%s: %s", MSG_ORIG_NAME, arc.main_head.orig_name.as_str()));
                     }
                     if arc.main_head.orig_time.is_set() {
                         let d = arc.main_head.orig_time.get_text(technical);
-                        mprintf(&wfmt!("\n%s: %s", MOriginalTime, d));
+                        mprintf(&wfmt!("\n%s: %s", MSG_ORIGINAL_TIME, d));
                     }
                     mprintf("\n");
                 }
                 let mut vol_num_text = String::new();
                 while arc.read_header() > 0 {
-                    crate::errhnd::wait();
+                    crate::error_handler::wait();
                     let ht = arc.get_header_type();
-                    if ht == HEAD_ENDARC {
+                    if ht == HEADER_ENDARC {
                         if arc.end_arc_head.store_vol_number && arc.format == RarFormat::Rar15 {
-                            vol_num_text = wfmt!("%.10s %u", MListVolume, arc.vol_number + 1);
+                            vol_num_text = wfmt!("%.10s %u", MSG_LIST_VOLUME, arc.vol_number + 1);
                         }
                         if technical && show_service {
-                            mprintf(&wfmt!("\n%12s: %s", MListService, "EOF"));
+                            mprintf(&wfmt!("\n%12s: %s", MSG_LIST_SERVICE, "EOF"));
                             if !vol_num_text.is_empty() {
-                                mprintf(&wfmt!("\n%12s: %s", MListFlags, vol_num_text.as_str()));
+                                mprintf(&wfmt!("\n%12s: %s", MSG_LIST_FLAGS, vol_num_text.as_str()));
                             }
                             mprintf("\n");
                         }
                         break;
                     }
                     match ht {
-                        HEAD_FILE => {
+                        HEADER_FILE => {
                             file_matched = cmd.borrow().is_process_file(&arc.file_head, None, MATCH_WILDSUBPATH, None) != 0;
                             if file_matched {
                                 let dn = cmd.borrow().disable_names;
@@ -125,7 +125,7 @@ pub fn list_archive(cmd: &CmdRef) {
                                 total_pack += arc.file_head.pack_size;
                             }
                         }
-                        HEAD_SERVICE => {
+                        HEADER_SERVICE => {
                             let dn = cmd.borrow().disable_names;
                             if !arc.sub_head.sub_block || dn {
                                 file_matched = cmd.borrow().is_process_file(&arc.sub_head, None, MATCH_WILDSUBPATH, None) != 0;
@@ -162,14 +162,14 @@ pub fn list_archive(cmd: &CmdRef) {
                         sum_pack += total_pack;
                         mprintf("\n");
                     } else {
-                        mprintf(MListNoFiles);
+                        mprintf(MSG_LIST_NO_FILES);
                     }
                 }
                 arc_count += 1;
                 let vol_size = cmd.borrow().vol_size;
                 let c0 = cmd.borrow().cmd_char();
                 if vol_size == VOLSIZE_AUTO
-                    && (arc.file_head.split_after || arc.get_header_type() == HEAD_ENDARC && arc.end_arc_head.next_volume)
+                    && (arc.file_head.split_after || arc.get_header_type() == HEADER_ENDARC && arc.end_arc_head.next_volume)
                     && crate::volume::merge_archive(&mut arc, None, false, c0)
                 {
                     arc.seek(0, crate::file::SEEK_SET);
@@ -178,7 +178,7 @@ pub fn list_archive(cmd: &CmdRef) {
                 }
             } else {
                 if cmd.borrow().arc_names.items_count() < 2 && !bare {
-                    mprintf(&wfmt!(MNotRAR, arc.file_name()));
+                    mprintf(&wfmt!(MSG_NOT_RAR, arc.file_name()));
                 }
                 break;
             }
@@ -204,12 +204,12 @@ pub fn list_archive(cmd: &CmdRef) {
 fn list_file_header(arc: &mut Archive, hd: &FileHeader, title_shown: &mut bool, verbose: bool, technical: bool, bare: bool, disable_names: bool) {
     if !*title_shown && !technical && !bare {
         if verbose {
-            mprintf(&wfmt!("\n%s", MListTitleV));
+            mprintf(&wfmt!("\n%s", MSG_LIST_TITLE_V));
             if !disable_names {
                 mprintf("\n----------- ---------- ---------- ----- ---------- -----  --------  ----");
             }
         } else {
-            mprintf(&wfmt!("\n%s", MListTitleL));
+            mprintf(&wfmt!("\n%s", MSG_LIST_TITLE_L));
             if !disable_names {
                 mprintf("\n----------- ----------  ---------- -----  ----");
             }
@@ -221,18 +221,18 @@ fn list_file_header(arc: &mut Archive, hd: &FileHeader, title_shown: &mut bool, 
     }
     let name = hd.file_name.as_str();
     let format = arc.format;
-    let file_block = hd.base.header_type == HEAD_FILE;
+    let file_block = hd.base.header_type == HEADER_FILE;
     let mut stream_name = String::new();
     if !file_block && arc.sub_head.cmp_name(SUBHEAD_TYPE_STREAM) {
-        stream_name = crate::extinfo::get_stream_name_ntfs(arc);
+        stream_name = crate::extra_info::get_stream_name_ntfs(arc);
     }
     if bare {
         mprintf(&wfmt!("%s%s\n", name, stream_name.as_str()));
         return;
     }
-    let unp_size_text = if hd.unp_size == INT64NDF { "?".to_string() } else { hd.unp_size.to_string() };
+    let unp_size_text = if hd.unp_size == UNKNOWN_INT64 { "?".to_string() } else { hd.unp_size.to_string() };
     let pack_size_text = hd.pack_size.to_string();
-    let attr_str = if hd.base.header_type == HEAD_SERVICE {
+    let attr_str = if hd.base.header_type == HEADER_SERVICE {
         format!("{}B", if hd.inherited { 'I' } else { '.' })
     } else {
         list_file_attr(hd.file_attr, hd.hs_type)
@@ -248,30 +248,30 @@ fn list_file_header(arc: &mut Archive, hd: &FileHeader, title_shown: &mut bool, 
     };
     let date_str = if hd.mtime.is_set() { hd.mtime.get_text(technical) } else { "                ".to_string() };
     if technical {
-        mprintf(&wfmt!("\n%12s: %s", MListName, name));
+        mprintf(&wfmt!("\n%12s: %s", MSG_LIST_NAME, name));
         if !stream_name.is_empty() {
-            mprintf(&wfmt!("\n%12s: %s", MListType, MListStream));
-            mprintf(&wfmt!("\n%12s: %s", MListTarget, stream_name.as_str()));
+            mprintf(&wfmt!("\n%12s: %s", MSG_LIST_TYPE, MSG_LIST_STREAM));
+            mprintf(&wfmt!("\n%12s: %s", MSG_LIST_TARGET, stream_name.as_str()));
         } else {
             let mut t = if file_block {
                 if hd.dir {
-                    MListDir
+                    MSG_LIST_DIR
                 } else {
-                    MListFile
+                    MSG_LIST_FILE
                 }
             } else {
-                MListService
+                MSG_LIST_SERVICE
             };
             match hd.redir_type {
-                FsRedir::UnixSymlink => t = MListUSymlink,
-                FsRedir::WinSymlink => t = MListWSymlink,
-                FsRedir::Junction => t = MListJunction,
-                FsRedir::Hardlink => t = MListHardlink,
-                FsRedir::FileCopy => t = MListCopy,
+                FsRedirect::UnixSymlink => t = MSG_LIST_U_SYMLINK,
+                FsRedirect::WinSymlink => t = MSG_LIST_W_SYMLINK,
+                FsRedirect::Junction => t = MSG_LIST_JUNCTION,
+                FsRedirect::Hardlink => t = MSG_LIST_HARDLINK,
+                FsRedirect::FileCopy => t = MSG_LIST_COPY,
                 _ => {}
             }
-            mprintf(&wfmt!("\n%12s: %s", MListType, t));
-            if hd.redir_type != FsRedir::None {
+            mprintf(&wfmt!("\n%12s: %s", MSG_LIST_TYPE, t));
+            if hd.redir_type != FsRedirect::None {
                 if format == RarFormat::Rar15 {
                     let target = if arc.file_head.encrypted {
                         "*<-?->".to_string()
@@ -281,16 +281,16 @@ fn list_file_header(arc: &mut Archive, hd: &FileHeader, title_shown: &mut bool, 
                         arc.read(&mut buf);
                         char_to_wide(&buf)
                     };
-                    mprintf(&wfmt!("\n%12s: %s", MListTarget, target));
+                    mprintf(&wfmt!("\n%12s: %s", MSG_LIST_TARGET, target));
                 } else {
-                    mprintf(&wfmt!("\n%12s: %s", MListTarget, hd.redir_name.as_str()));
+                    mprintf(&wfmt!("\n%12s: %s", MSG_LIST_TARGET, hd.redir_name.as_str()));
                 }
             }
         }
         if !hd.dir {
-            mprintf(&wfmt!("\n%12s: %s", MListSize, unp_size_text.as_str()));
-            mprintf(&wfmt!("\n%12s: %s", MListPacked, pack_size_text.as_str()));
-            mprintf(&wfmt!("\n%12s: %s", MListRatio, ratio_str.as_str()));
+            mprintf(&wfmt!("\n%12s: %s", MSG_LIST_SIZE, unp_size_text.as_str()));
+            mprintf(&wfmt!("\n%12s: %s", MSG_LIST_PACKED, pack_size_text.as_str()));
+            mprintf(&wfmt!("\n%12s: %s", MSG_LIST_RATIO, ratio_str.as_str()));
             if !file_block && arc.sub_head.cmp_name(SUBHEAD_TYPE_RR) {
                 let rp = arc.get_recovery_percent();
                 if rp > 0 {
@@ -300,17 +300,17 @@ fn list_file_header(arc: &mut Archive, hd: &FileHeader, title_shown: &mut bool, 
         }
         let win_titles = cfg!(windows);
         if hd.mtime.is_set() {
-            mprintf(&wfmt!("\n%12s: %s", if win_titles { MListModified } else { MListMtime }, date_str.as_str()));
+            mprintf(&wfmt!("\n%12s: %s", if win_titles { MSG_LIST_MODIFIED } else { MSG_LIST_MTIME }, date_str.as_str()));
         }
         if hd.ctime.is_set() {
             let d = hd.ctime.get_text(true);
-            mprintf(&wfmt!("\n%12s: %s", if win_titles { MListCreated } else { MListCtime }, d));
+            mprintf(&wfmt!("\n%12s: %s", if win_titles { MSG_LIST_CREATED } else { MSG_LIST_CTIME }, d));
         }
         if hd.atime.is_set() {
             let d = hd.atime.get_text(true);
-            mprintf(&wfmt!("\n%12s: %s", if win_titles { MListAccessed } else { MListAtime }, d));
+            mprintf(&wfmt!("\n%12s: %s", if win_titles { MSG_LIST_ACCESSED } else { MSG_LIST_ATIME }, d));
         }
-        mprintf(&wfmt!("\n%12s: %s", MListAttr, attr_str.as_str()));
+        mprintf(&wfmt!("\n%12s: %s", MSG_LIST_ATTR, attr_str.as_str()));
         if hd.file_hash.kind == HashType::Crc32 {
             let t = if hd.use_hash_key {
                 "CRC32 MAC"
@@ -342,7 +342,7 @@ fn list_file_header(arc: &mut Archive, hd: &FileHeader, title_shown: &mut bool, 
             }
         }
         if !host_os.is_empty() {
-            mprintf(&wfmt!("\n%12s: %s", MListHostOS, host_os));
+            mprintf(&wfmt!("\n%12s: %s", MSG_LIST_HOST_OS, host_os));
         }
         let mut win_size = String::new();
         if !hd.dir {
@@ -358,26 +358,26 @@ fn list_file_header(arc: &mut Archive, hd: &FileHeader, title_shown: &mut bool, 
         }
         mprintf(&wfmt!(
             "\n%12s: RAR %s(v%d) -m%d%s",
-            MListCompInfo,
+            MSG_LIST_COMP_INFO,
             if format == RarFormat::Rar15 { "1.5" } else { "5.0" },
             if hd.unp_ver == VER_UNKNOWN { 0 } else { hd.unp_ver },
             hd.method,
             win_size
         ));
         if hd.solid || hd.encrypted {
-            mprintf(&wfmt!("\n%12s: ", MListFlags));
+            mprintf(&wfmt!("\n%12s: ", MSG_LIST_FLAGS));
             if hd.solid {
-                mprintf(&wfmt!("%s ", MListSolid));
+                mprintf(&wfmt!("%s ", MSG_LIST_SOLID));
             }
             if hd.encrypted {
-                mprintf(&wfmt!("%s ", MListEnc));
+                mprintf(&wfmt!("%s ", MSG_LIST_ENC));
             }
         }
         if hd.version {
             let mut n = hd.file_name.clone();
             let v = parse_version_file_name(&mut n, false);
             if v != 0 {
-                mprintf(&wfmt!("\n%12s: %u", MListFileVer, v));
+                mprintf(&wfmt!("\n%12s: %u", MSG_LIST_FILE_VER, v));
             }
         }
         if hd.unix_owner_set {

@@ -4,7 +4,7 @@
 
 use crate::crypt::{CryptMethod, SIZE_INITV, SIZE_PSWCHECK, SIZE_SALT50};
 use crate::hash::HashValue;
-use crate::timefn::RarTime;
+use crate::time_ops::RarTime;
 
 pub const SIZEOF_MARKHEAD3: usize = 7;
 pub const SIZEOF_MAINHEAD14: usize = 7;
@@ -57,24 +57,24 @@ pub const EARC_REVSPACE: u32 = 0x0004;
 pub const EARC_VOLNUMBER: u32 = 0x0008;
 
 // RAR 5.0 header types.
-pub const HEAD_MARK: u32 = 0x00;
-pub const HEAD_MAIN: u32 = 0x01;
-pub const HEAD_FILE: u32 = 0x02;
-pub const HEAD_SERVICE: u32 = 0x03;
-pub const HEAD_CRYPT: u32 = 0x04;
-pub const HEAD_ENDARC: u32 = 0x05;
-pub const HEAD_UNKNOWN: u32 = 0xff;
+pub const HEADER_MARK: u32 = 0x00;
+pub const HEADER_MAIN: u32 = 0x01;
+pub const HEADER_FILE: u32 = 0x02;
+pub const HEADER_SERVICE: u32 = 0x03;
+pub const HEADER_CRYPT: u32 = 0x04;
+pub const HEADER_ENDARC: u32 = 0x05;
+pub const HEADER_UNKNOWN: u32 = 0xff;
 // RAR 1.5 - 4.x header types.
-pub const HEAD3_MARK: u32 = 0x72;
-pub const HEAD3_MAIN: u32 = 0x73;
-pub const HEAD3_FILE: u32 = 0x74;
-pub const HEAD3_CMT: u32 = 0x75;
-pub const HEAD3_AV: u32 = 0x76;
-pub const HEAD3_OLDSERVICE: u32 = 0x77;
-pub const HEAD3_PROTECT: u32 = 0x78;
-pub const HEAD3_SIGN: u32 = 0x79;
-pub const HEAD3_SERVICE: u32 = 0x7a;
-pub const HEAD3_ENDARC: u32 = 0x7b;
+pub const HEADER_V3_MARK: u32 = 0x72;
+pub const HEADER_V3_MAIN: u32 = 0x73;
+pub const HEADER_V3_FILE: u32 = 0x74;
+pub const HEADER_V3_CMT: u32 = 0x75;
+pub const HEADER_V3_AV: u32 = 0x76;
+pub const HEADER_V3_OLDSERVICE: u32 = 0x77;
+pub const HEADER_V3_PROTECT: u32 = 0x78;
+pub const HEADER_V3_SIGN: u32 = 0x79;
+pub const HEADER_V3_SERVICE: u32 = 0x7a;
+pub const HEADER_V3_ENDARC: u32 = 0x7b;
 
 pub const EA_HEAD: u16 = 0x100;
 pub const UO_HEAD: u16 = 0x101;
@@ -102,7 +102,7 @@ pub enum HostSystemType {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum FsRedir {
+pub enum FsRedirect {
     #[default]
     None = 0,
     UnixSymlink,
@@ -137,7 +137,7 @@ pub const FCI_DICT_FRACT0: u32 = 0x00008000;
 
 
 /// Undefined 64-bit value marker.
-pub const INT64NDF: i64 = (0x7fffffffi64 << 32) | 0x7fffffff;
+pub const UNKNOWN_INT64: i64 = (0x7fffffffi64 << 32) | 0x7fffffff;
 
 #[derive(Clone, Debug, Default)]
 pub struct BaseBlock {
@@ -204,7 +204,7 @@ pub struct FileHeader {
     pub large_file: bool,
     pub sub_block: bool,
     pub hs_type: HostSystemType,
-    pub redir_type: FsRedir,
+    pub redir_type: FsRedirect,
     pub redir_name: String,
     pub dir_target: bool,
     pub unix_owner_set: bool,

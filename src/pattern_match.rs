@@ -21,8 +21,8 @@
 //! Except for `SUBPATHONLY`, `EXACT`, `EXACTPATH` and `ALLWILD`, a mask
 //! also matches everything inside a directory with the mask's name.
 
-use crate::pathfn::get_name_pos_c;
-use crate::strfn::toupperw;
+use crate::path_ops::get_name_pos_c;
+use crate::string_ops::toupperw;
 
 pub const MATCH_NAMES: u32 = 0;
 pub const MATCH_SUBPATHONLY: u32 = 1;

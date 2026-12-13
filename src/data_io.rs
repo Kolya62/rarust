@@ -8,7 +8,7 @@ use crate::file::File;
 use crate::hash::DataHash;
 use crate::unpack::UnpackIo;
 
-pub struct ComprDataIO {
+pub struct DataIo {
     unpack_to_memory: bool,
     mem: Vec<u8>,
     mem_limit: usize,
@@ -38,15 +38,15 @@ pub struct ComprDataIO {
     pub unp_hash: DataHash,
 }
 
-impl Default for ComprDataIO {
+impl Default for DataIo {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl ComprDataIO {
+impl DataIo {
     pub fn new() -> Self {
-        ComprDataIO {
+        DataIo {
             unpack_to_memory: false,
             mem: Vec::new(),
             mem_limit: 0,
@@ -82,7 +82,7 @@ impl ComprDataIO {
         let processed = self.processed_arc_size;
         let last = self.last_arc_size;
         let cmd = self.current_command;
-        *self = ComprDataIO::new();
+        *self = DataIo::new();
         self.total_arc_size = total;
         self.processed_arc_size = processed;
         self.last_arc_size = last;
@@ -202,7 +202,7 @@ impl ComprDataIO {
             }
             read_size = total_read as i32;
         }
-        crate::errhnd::wait();
+        crate::error_handler::wait();
         read_size
     }
 
@@ -236,7 +236,7 @@ impl ComprDataIO {
         if !self.skip_unp_crc {
             self.unp_hash.update(data);
         }
-        crate::errhnd::wait();
+        crate::error_handler::wait();
     }
 
     /// Adjust total archive size, excluding trailing service blocks.
@@ -256,9 +256,9 @@ impl ComprDataIO {
     }
 }
 
-/// Connects ComprDataIO with archive and destination file for Unpack.
+/// Connects DataIo with archive and destination file for Unpack.
 pub struct DataIoCtx<'a> {
-    pub io: &'a mut ComprDataIO,
+    pub io: &'a mut DataIo,
     pub arc: &'a mut Archive,
     pub dest: Option<&'a mut File>,
 }

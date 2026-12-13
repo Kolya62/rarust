@@ -23,7 +23,7 @@ pub const CRYPT5_KDF_LG2_COUNT_MAX: u32 = 24;
 /// Highest RAR 5.0 encryption version supported.
 pub const CRYPT_VERSION: u64 = 0;
 /// RAR uses at most this many password characters, minus one.
-pub const MAXPASSWORD_RAR: usize = 128;
+pub const MAX_PASSWORD_LEN_RAR: usize = 128;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum CryptMethod {
@@ -39,13 +39,13 @@ pub enum CryptMethod {
 
 /// The password as RAR uses it: at most 127 characters.
 fn limit(pwd: &str) -> String {
-    pwd.chars().take(MAXPASSWORD_RAR - 1).collect()
+    pwd.chars().take(MAX_PASSWORD_LEN_RAR - 1).collect()
 }
 
 /// 8-bit password for the legacy ciphers.
 fn legacy_bytes(pwd: &str) -> Vec<u8> {
     let mut b = crate::unicode::wide_to_char(&limit(pwd));
-    b.truncate(MAXPASSWORD_RAR - 1);
+    b.truncate(MAX_PASSWORD_LEN_RAR - 1);
     b
 }
 

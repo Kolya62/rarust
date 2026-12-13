@@ -2,12 +2,12 @@
 
 //! Recursive file search by masks.
 
-use crate::cmddata::{CommandData, RecurseMode};
+use crate::command_data::{CommandData, RecurseMode};
 use crate::find::{fast_find, FindData, FindFile};
-use crate::matchfn::{cmp_name, MATCH_NAMES, MATCH_WILDSUBPATH};
-use crate::pathfn::*;
-use crate::strlist::StringList;
-use crate::ui::{ui_msg, UiMsg};
+use crate::pattern_match::{cmp_name, MATCH_NAMES, MATCH_WILDSUBPATH};
+use crate::path_ops::*;
+use crate::string_list::StringList;
+use crate::ui::{ui_msg, UiMessage};
 
 pub const MASKALL: &str = "*";
 
@@ -20,7 +20,7 @@ pub enum ScanDirs {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ScanCode {
+pub enum ScanResult {
     Success,
     Done,
     Error,
@@ -88,36 +88,36 @@ impl<'a> ScanTree<'a> {
         self.spec_path_length
     }
 
-    pub fn get_next(&mut self, fd: &mut FindData) -> ScanCode {
+    pub fn get_next(&mut self, fd: &mut FindData) -> ScanResult {
         if self.depth < 0 {
-            return ScanCode::Done;
+            return ScanResult::Done;
         }
         let mut code;
         let mut loop_count = 0u32;
         loop {
             if self.cur_mask.is_empty() && !self.get_next_mask() {
-                return ScanCode::Done;
+                return ScanResult::Done;
             }
             loop_count = loop_count.wrapping_add(1);
             if loop_count & 0x3ff == 0 {
-                crate::errhnd::wait();
+                crate::error_handler::wait();
             }
             code = self.find_proc(fd);
-            if code == ScanCode::Error {
+            if code == ScanResult::Error {
                 self.errors += 1;
                 continue;
             }
-            if code == ScanCode::Next {
+            if code == ScanResult::Next {
                 continue;
             }
-            if code == ScanCode::Success && fd.is_dir && self.get_dirs == ScanDirs::SkipDirs {
+            if code == ScanResult::Success && fd.is_dir && self.get_dirs == ScanDirs::SkipDirs {
                 continue;
             }
-            if code == ScanCode::Done && self.get_next_mask() {
+            if code == ScanResult::Done && self.get_next_mask() {
                 continue;
             }
             if self.filter_list.items_count() > 0
-                && code == ScanCode::Success
+                && code == ScanResult::Success
                 && !CommandData::check_args(&self.filter_list, fd.is_dir, &fd.name, false, MATCH_WILDSUBPATH)
             {
                 continue;
@@ -232,12 +232,12 @@ impl<'a> ScanTree<'a> {
         self.spec_path_length = get_name_pos(&self.cur_mask);
         let v = chars(&self.cur_mask);
         if self.recurse != RecurseMode::Disable {
-            if v.len() > 2 && v[0] == CPATHDIVIDER && v[1] == CPATHDIVIDER {
-                if let Some(s) = v[2..].iter().position(|&c| c == CPATHDIVIDER).map(|p| p + 2) {
-                    let s2 = v[s + 1..].iter().position(|&c| c == CPATHDIVIDER).map(|p| p + s + 1);
+            if v.len() > 2 && v[0] == PATH_DIVIDER && v[1] == PATH_DIVIDER {
+                if let Some(s) = v[2..].iter().position(|&c| c == PATH_DIVIDER).map(|p| p + 2) {
+                    let s2 = v[s + 1..].iter().position(|&c| c == PATH_DIVIDER).map(|p| p + s + 1);
                     self.scan_entire_disk = s2.is_none() || s2.unwrap() + 1 == v.len();
                     if s2.is_none() {
-                        self.cur_mask.push(CPATHDIVIDER);
+                        self.cur_mask.push(PATH_DIVIDER);
                     }
                 }
             } else {
@@ -257,9 +257,9 @@ impl<'a> ScanTree<'a> {
         true
     }
 
-    fn find_proc(&mut self, fd: &mut FindData) -> ScanCode {
+    fn find_proc(&mut self, fd: &mut FindData) -> ScanResult {
         if self.cur_mask.is_empty() {
-            return ScanCode::Next;
+            return ScanResult::Next;
         }
         let mut fast_find_file = false;
         let d = self.depth as usize;
@@ -286,14 +286,14 @@ impl<'a> ScanTree<'a> {
                 self.find_stack[d] = Some(f);
             } else {
                 if !find_code || !is_dir_ || self.recurse == RecurseMode::Disable {
-                    let mut ret = ScanCode::Success;
+                    let mut ret = ScanResult::Success;
                     if !find_code {
-                        ret = if fd.error { ScanCode::Error } else { ScanCode::Next };
+                        ret = if fd.error { ScanResult::Error } else { ScanResult::Next };
                         if self.cmd.map(|c| c.excl_check(&self.cur_mask, false, true, true)).unwrap_or(false) {
-                            ret = ScanCode::Next;
+                            ret = ScanResult::Next;
                         } else {
-                            crate::errhnd::open_error_msg(&self.err_arc_name, &self.cur_mask);
-                            crate::errhnd::set_error_code(crate::errhnd::RARX_NOFILES);
+                            crate::error_handler::open_error_msg(&self.err_arc_name, &self.cur_mask);
+                            crate::error_handler::set_error_code(crate::error_handler::EXIT_NO_FILES);
                         }
                     }
                     self.cur_mask.clear();
@@ -316,16 +316,16 @@ impl<'a> ScanTree<'a> {
                 if error {
                     self.errors += 1;
                 }
-                return ScanCode::Done;
+                return ScanResult::Done;
             }
-            if let Some(slash) = self.cur_mask.rfind(CPATHDIVIDER) {
+            if let Some(slash) = self.cur_mask.rfind(PATH_DIVIDER) {
                 let mut mask = self.cur_mask[slash..].to_string();
                 if self.depth < self.set_all_mask_depth {
-                    mask = format!("{}{}", CPATHDIVIDER, point_to_name(&self.orig_cur_mask));
+                    mask = format!("{}{}", PATH_DIVIDER, point_to_name(&self.orig_cur_mask));
                 }
                 self.cur_mask.truncate(slash);
                 let dir_name = self.cur_mask.clone();
-                match self.cur_mask.rfind(CPATHDIVIDER) {
+                match self.cur_mask.rfind(PATH_DIVIDER) {
                     None => self.cur_mask = mask[1..].to_string(),
                     Some(p) => {
                         self.cur_mask.truncate(p);
@@ -334,23 +334,23 @@ impl<'a> ScanTree<'a> {
                 }
                 if self.get_dirs == ScanDirs::GetDirsTwice && fast_find(&dir_name, fd, self.get_links) && fd.is_dir {
                     fd.flags |= FDDF_SECONDDIR;
-                    return if error { ScanCode::Error } else { ScanCode::Success };
+                    return if error { ScanResult::Error } else { ScanResult::Success };
                 }
             }
-            return if error { ScanCode::Error } else { ScanCode::Next };
+            return if error { ScanResult::Error } else { ScanResult::Next };
         }
         if fd.is_dir && (!self.get_links || !fd.is_link) {
             if !fast_find_file && self.depth == 0 && !self.search_all_in_root {
-                return if self.get_dirs == ScanDirs::GetCurDirs { ScanCode::Success } else { ScanCode::Next };
+                return if self.get_dirs == ScanDirs::GetCurDirs { ScanResult::Success } else { ScanResult::Next };
             }
             if self.cmd.map(|c| c.excl_check(&fd.name, true, false, false)).unwrap_or(false) {
-                return if fast_find_file { ScanCode::Done } else { ScanCode::Next };
+                return if fast_find_file { ScanResult::Done } else { ScanResult::Next };
             }
             let mask = if fast_find_file { MASKALL.to_string() } else { point_to_name(&self.cur_mask).to_string() };
             self.cur_mask = fd.name.clone();
             if self.cur_mask.len() + mask.len() + 1 >= 0x10000 || self.depth >= 0x10000 / 2 - 1 {
-                ui_msg(UiMsg::PathTooLong(self.cur_mask.clone(), CPATHDIVIDER.to_string(), mask));
-                return ScanCode::Error;
+                ui_msg(UiMessage::PathTooLong(self.cur_mask.clone(), PATH_DIVIDER.to_string(), mask));
+                return ScanResult::Error;
             }
             add_end_slash(&mut self.cur_mask);
             self.cur_mask.push_str(&mask);
@@ -361,9 +361,9 @@ impl<'a> ScanTree<'a> {
             }
         }
         if !fast_find_file && !cmp_name(&self.cur_mask, &fd.name, MATCH_NAMES) {
-            return ScanCode::Next;
+            return ScanResult::Next;
         }
-        ScanCode::Success
+        ScanResult::Success
     }
 
     fn scan_error(&mut self) {
@@ -372,7 +372,7 @@ impl<'a> ScanTree<'a> {
         }
         let mut full = convert_name_to_full(&self.cur_mask);
         remove_name_from_path(&mut full);
-        ui_msg(UiMsg::DirScan(full));
-        crate::errhnd::sys_err_msg();
+        ui_msg(UiMessage::DirScan(full));
+        crate::error_handler::sys_err_msg();
     }
 }

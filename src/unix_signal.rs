@@ -15,7 +15,7 @@ unsafe extern "C" {
 }
 
 extern "C" fn handler(_sig: i32) {
-    crate::errhnd::process_signal();
+    crate::error_handler::process_signal();
 }
 
 pub fn set_handlers(enable: bool) {

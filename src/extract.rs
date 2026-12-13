@@ -3,23 +3,23 @@
 //! Extract, test and print commands.
 
 use crate::archive::{Archive, RarFormat};
-use crate::cmddata::{AppendArcName, CmdRef, ExtTimeMode, PathExclMode};
-use crate::consio::{ask, eprintf, mprintf};
+use crate::command_data::{AppendArcName, CommandRef, ExtTimeMode, PathExclMode};
+use crate::console::{ask, eprintf, mprintf};
 use crate::crypt::CryptMethod;
-use crate::errhnd::{self, *};
-use crate::extinfo::*;
+use crate::error_handler::{self, *};
+use crate::extra_info::*;
 use crate::file::{File, SEEK_SET};
-use crate::filcreat::{file_create, FILECR_DEFAULT, FILECR_FOLDER, FILECR_WRITEONLY};
-use crate::filefn::*;
+use crate::file_create::{file_create, FILECR_DEFAULT, FILECR_FOLDER, FILECR_WRITEONLY};
+use crate::file_ops::*;
 use crate::find::{fast_find, FindData};
 use crate::hash::HashType;
 use crate::headers::*;
-use crate::loclang::*;
-use crate::matchfn::MATCH_WILDSUBPATH;
-use crate::pathfn::*;
-use crate::rdwrfn::{ComprDataIO, DataIoCtx};
-use crate::strfn::{toupperw, wcsicomp_eq, wcsnicompc_eq};
-use crate::timefn::RarTime;
+use crate::messages::*;
+use crate::pattern_match::MATCH_WILDSUBPATH;
+use crate::path_ops::*;
+use crate::data_io::{DataIo, DataIoCtx};
+use crate::string_ops::{toupperw, wcsicomp_eq, wcsnicompc_eq};
+use crate::time_ops::RarTime;
 use crate::ui::*;
 use crate::unpack::{Unpack, UnpackIo};
 use crate::wfmt;
@@ -44,9 +44,9 @@ struct AnalyzeData {
     end_pos: u64,
 }
 
-pub struct CmdExtract {
-    cmd: CmdRef,
-    data_io: ComprDataIO,
+pub struct ExtractCommand {
+    cmd: CommandRef,
+    data_io: DataIo,
     unp: Unpack,
     ref_list: Vec<ExtractRef>,
     analyze: AnalyzeData,
@@ -90,13 +90,13 @@ pub fn unstore_file(io: &mut dyn UnpackIo, dest_unp_size: i64) {
     }
 }
 
-impl CmdExtract {
-    pub fn new(cmd: CmdRef) -> Self {
+impl ExtractCommand {
+    pub fn new(cmd: CommandRef) -> Self {
         let mut unp = Unpack::new();
         unp.set_threads(cmd.borrow().threads);
-        CmdExtract {
+        ExtractCommand {
             cmd,
-            data_io: ComprDataIO::new(),
+            data_io: DataIo::new(),
             unp,
             ref_list: Vec::new(),
             analyze: AnalyzeData::default(),
@@ -182,20 +182,20 @@ impl CmdExtract {
                 c.password_clean();
             }
         }
-        if self.total_file_count == 0 && c0 != 'I' && get_error_code() != RARX_BADPWD {
+        if self.total_file_count == 0 && c0 != 'I' && get_error_code() != EXIT_BAD_PASSWORD {
             if !self.suppress_no_files_message {
-                ui_msg(UiMsg::NoFilesToExtract(self.arc_name.clone()));
+                ui_msg(UiMessage::NoFilesToExtract(self.arc_name.clone()));
             }
-            if get_error_code() == RARX_SUCCESS {
-                set_error_code(RARX_NOFILES);
+            if get_error_code() == EXIT_SUCCESS {
+                set_error_code(EXIT_NO_FILES);
             }
         } else if !self.cmd.borrow().disable_done {
             if c0 == 'I' {
-                mprintf(MDone);
+                mprintf(MSG_DONE);
             } else if get_error_count() == 0 {
-                mprintf(MExtrAllOk);
+                mprintf(MSG_EXTR_ALL_OK);
             } else {
-                mprintf(&wfmt!(MExtrTotalErr, get_error_count()));
+                mprintf(&wfmt!(MSG_EXTR_TOTAL_ERR, get_error_count()));
             }
         }
         self.free_analyze_data();
@@ -213,7 +213,7 @@ impl CmdExtract {
             let c = self.cmd.borrow();
             if cfg!(windows) && !c.test && c.motw_list.items_count() > 0 {
                 let n = arc.file_name().to_string();
-                arc.motw.read_zone_id_stream(&n, c.motw_all_fields);
+                arc.mark_of_the_web.read_zone_id_stream(&n, c.motw_all_fields);
             }
         }
         self.data_io.adjust_total_arc_size(arc);
@@ -245,18 +245,18 @@ impl CmdExtract {
                 if !wcsicomp_eq(&self.arc_name, &first) && file_exist(&first) && self.cmd.borrow().arc_names.search(&first, false) {
                     return ExtractArcCode::Next;
                 }
-                crate::recvol::rec_volumes_test(&self.cmd, None, &self.arc_name.clone());
+                crate::recovery_volume::rec_volumes_test(&self.cmd, None, &self.arc_name.clone());
                 self.total_file_count += 1;
                 return ExtractArcCode::Next;
             }
             let rar_ext = cmp_ext(&self.arc_name, "rar");
             if rar_ext {
-                ui_msg(UiMsg::BadArchive(self.arc_name.clone()));
+                ui_msg(UiMessage::BadArchive(self.arc_name.clone()));
             } else {
-                mprintf(&wfmt!(MNotRAR, self.arc_name.as_str()));
+                mprintf(&wfmt!(MSG_NOT_RAR, self.arc_name.as_str()));
             }
             if rar_ext {
-                set_error_code(RARX_BADARC);
+                set_error_code(EXIT_BAD_ARCHIVE);
             }
             return ExtractArcCode::Next;
         }
@@ -337,9 +337,9 @@ impl CmdExtract {
         };
         if test && arc.volume {
             let n = self.arc_name.clone();
-            crate::recvol::rec_volumes_test(&self.cmd, Some(&mut arc), &n);
+            crate::recovery_volume::rec_volumes_test(&self.cmd, Some(&mut arc), &n);
         }
-        if del_arc && !test && c0 != 'P' && get_error_code() == RARX_SUCCESS && (!arc.volume || first_volume) {
+        if del_arc && !test && c0 != 'P' && get_error_code() == EXIT_SUCCESS && (!arc.volume || first_volume) {
             let n = self.arc_name.clone();
             self.delete_archive(&mut arc, &n);
         }
@@ -381,7 +381,7 @@ impl CmdExtract {
         let mut proceed = true;
         let mut fatal = None;
         let mut counters = Vec::new();
-        crate::filefn::set_parallel_dirs(true);
+        crate::file_ops::set_parallel_dirs(true);
         std::thread::scope(|s| {
             let mut handles = Vec::new();
             for _ in 0..plan.workers {
@@ -413,7 +413,7 @@ impl CmdExtract {
                 };
                 match result {
                     Some(r) => {
-                        crate::consio::replay(r.events);
+                        crate::console::replay(r.events);
                         if r.fatal.is_some() {
                             fatal = r.fatal;
                             break;
@@ -440,7 +440,7 @@ impl CmdExtract {
                 }
             }
         });
-        crate::filefn::set_parallel_dirs(false);
+        crate::file_ops::set_parallel_dirs(false);
         for c in counters {
             self.total_file_count += c.total_file_count;
             self.file_count += c.file_count;
@@ -448,7 +448,7 @@ impl CmdExtract {
             self.suppress_no_files_message |= c.suppress_no_files_message;
         }
         if let Some(code) = fatal {
-            std::panic::resume_unwind(Box::new(errhnd::RarExit(code)));
+            std::panic::resume_unwind(Box::new(error_handler::RarExit(code)));
         }
         proceed
     }
@@ -459,7 +459,7 @@ impl CmdExtract {
         let mut next = arc_name.to_string();
         loop {
             del_success = del_file(&next);
-            ui_msg(UiMsg::DelAddedFile(next.clone(), del_success));
+            ui_msg(UiMessage::DelAddedFile(next.clone(), del_success));
             if !del_success || !arc.volume {
                 break;
             }
@@ -473,7 +473,7 @@ impl CmdExtract {
             set_ext(&mut next, "rev");
             while file_exist(&next) {
                 del_success = del_file(&next);
-                ui_msg(UiMsg::DelAddedFile(next.clone(), del_success));
+                ui_msg(UiMessage::DelAddedFile(next.clone(), del_success));
                 if !del_success {
                     break;
                 }
@@ -481,7 +481,7 @@ impl CmdExtract {
             }
         }
         if !del_success {
-            set_error_code(RARX_DELETE);
+            set_error_code(EXIT_DELETE_ERROR);
         }
     }
 
@@ -490,7 +490,7 @@ impl CmdExtract {
         if header_size == 0 {
             if self.data_io.unp_volume {
                 if !crate::volume::merge_archive(arc, Some(&mut self.data_io), false, command) {
-                    set_error_code(RARX_WARNING);
+                    set_error_code(EXIT_WARNING);
                     return false;
                 }
             } else {
@@ -498,7 +498,7 @@ impl CmdExtract {
             }
         }
         let header_type = arc.get_header_type();
-        if header_type == HEAD_FILE {
+        if header_type == HEADER_FILE {
             if self.analyze.end_pos != 0
                 && self.analyze.end_pos as i64 == arc.cur_block_pos
                 && (self.analyze.end_name.is_empty() || self.analyze.end_name == arc.file_name())
@@ -506,20 +506,20 @@ impl CmdExtract {
                 return false;
             }
         } else {
-            if arc.format == RarFormat::Rar15 && header_type == HEAD3_OLDSERVICE && self.prev_processed {
+            if arc.format == RarFormat::Rar15 && header_type == HEADER_V3_OLDSERVICE && self.prev_processed {
                 let c = self.cmd.borrow().clone();
                 let d = self.dest_file_name.clone();
-                crate::extinfo::set_extra_info20(&c, arc, &d);
+                crate::extra_info::set_extra_info20(&c, arc, &d);
             }
-            if header_type == HEAD_SERVICE && self.prev_processed {
+            if header_type == HEADER_SERVICE && self.prev_processed {
                 let c = self.cmd.borrow().clone();
                 let d = self.dest_file_name.clone();
                 set_extra_info(&c, arc, &d);
             }
-            if header_type == HEAD_ENDARC {
+            if header_type == HEADER_ENDARC {
                 if arc.end_arc_head.next_volume {
                     if !crate::volume::merge_archive(arc, Some(&mut self.data_io), false, command) {
-                        set_error_code(RARX_WARNING);
+                        set_error_code(EXIT_WARNING);
                         return false;
                     }
                     let p = arc.cur_block_pos;
@@ -540,7 +540,7 @@ impl CmdExtract {
         }
         {
             let c = self.cmd.borrow();
-            if c.recurse == crate::cmddata::RecurseMode::None
+            if c.recurse == crate::command_data::RecurseMode::None
                 && self.matched_args >= c.file_args.items_count() as u64
                 && self.all_matches_exact
             {
@@ -574,7 +574,7 @@ impl CmdExtract {
             if !self.reconstruct_done {
                 self.reconstruct_done = true;
                 let n = arc.file_name().to_string();
-                if crate::recvol::rec_volumes_restore(&self.cmd, &n, true) {
+                if crate::recovery_volume::rec_volumes_restore(&self.cmd, &n, true) {
                     *repeat = true;
                     return false;
                 }
@@ -609,8 +609,8 @@ impl CmdExtract {
 
         if self.first_file && (match_found || arc.solid) && arc.file_head.split_before {
             if match_found {
-                ui_msg(UiMsg::NeedPrevVol(arc.file_name().to_string(), arc_file_name.clone()));
-                set_error_code(RARX_OPEN);
+                ui_msg(UiMessage::NeedPrevVol(arc.file_name().to_string(), arc_file_name.clone()));
+                set_error_code(EXIT_OPEN_ERROR);
             }
             match_found = false;
         }
@@ -669,7 +669,7 @@ impl CmdExtract {
             }
 
             if !self.check_unp_ver(arc, &arc_file_name) {
-                set_error_code(RARX_FATAL);
+                set_error_code(EXIT_FATAL);
                 arc.seek_to_next();
                 return !arc.solid;
             }
@@ -701,13 +701,13 @@ impl CmdExtract {
                     if let Some(k) = keys {
                         if fh.use_psw_check && !arc.broken_header && fh.psw_check != k.psw_check {
                             if self.global_password {
-                                ui_msg(UiMsg::BadPsw(arc.file_name().to_string(), arc_file_name.clone()));
+                                ui_msg(UiMessage::BadPsw(arc.file_name().to_string(), arc_file_name.clone()));
                             } else {
-                                ui_msg(UiMsg::WaitBadPsw(arc.file_name().to_string(), arc_file_name.clone()));
+                                ui_msg(UiMessage::WaitBadPsw(arc.file_name().to_string(), arc_file_name.clone()));
                                 self.cmd.borrow_mut().password_clean();
                                 continue;
                             }
-                            set_error_code(RARX_BADPWD);
+                            set_error_code(EXIT_BAD_PASSWORD);
                             extr_file = false;
                         }
                     }
@@ -725,10 +725,10 @@ impl CmdExtract {
             }
 
             let mut cur_file = File::new();
-            let link_entry = arc.file_head.redir_type != FsRedir::None;
-            if link_entry && arc.file_head.redir_type != FsRedir::FileCopy {
+            let link_entry = arc.file_head.redir_type != FsRedirect::None;
+            if link_entry && arc.file_head.redir_type != FsRedirect::FileCopy {
                 if self.cmd.borrow().skip_sym_links
-                    && matches!(arc.file_head.redir_type, FsRedir::UnixSymlink | FsRedir::WinSymlink | FsRedir::Junction)
+                    && matches!(arc.file_head.redir_type, FsRedirect::UnixSymlink | FsRedirect::WinSymlink | FsRedirect::Junction)
                 {
                     extr_file = false;
                 }
@@ -783,8 +783,8 @@ impl CmdExtract {
                 let test_mode = test || skip_solid;
                 if !skip_solid {
                     if !test_mode && command != 'P' && cur_file.is_device() {
-                        ui_msg(UiMsg::InvalidName(arc.file_name().to_string(), self.dest_file_name.clone()));
-                        errhnd::write_error(arc.file_name(), &self.dest_file_name);
+                        ui_msg(UiMessage::InvalidName(arc.file_name().to_string(), self.dest_file_name.clone()));
+                        error_handler::write_error(arc.file_name(), &self.dest_file_name);
                     }
                     self.total_file_count += 1;
                 }
@@ -795,12 +795,12 @@ impl CmdExtract {
                 };
                 if command != 'I' && !disable_names {
                     if skip_solid {
-                        mprintf(&wfmt!(MExtrSkipFile, arc_file_name.as_str()));
+                        mprintf(&wfmt!(MSG_EXTR_SKIP_FILE, arc_file_name.as_str()));
                     } else {
                         match if test { 'T' } else { command } {
-                            'T' => mprintf(&wfmt!(MExtrTestFile, arc_file_name.as_str())),
-                            'P' => mprintf(&wfmt!(MExtrPrinting, arc_file_name.as_str())),
-                            'X' | 'E' => mprintf(&wfmt!(MExtrFile, self.dest_file_name.as_str())),
+                            'T' => mprintf(&wfmt!(MSG_EXTR_TEST_FILE, arc_file_name.as_str())),
+                            'P' => mprintf(&wfmt!(MSG_EXTR_PRINTING, arc_file_name.as_str())),
+                            'X' | 'E' => mprintf(&wfmt!(MSG_EXTR_FILE, self.dest_file_name.as_str())),
                             _ => {}
                         }
                     }
@@ -827,13 +827,13 @@ impl CmdExtract {
                 let mut link_success = true;
                 if link_entry {
                     let t = arc.file_head.redir_type;
-                    if t == FsRedir::Hardlink || t == FsRedir::FileCopy {
+                    if t == FsRedirect::Hardlink || t == FsRedirect::FileCopy {
                         let redir = slash_to_native(&arc.file_head.redir_name);
                         let (_, redir) = convert_path(&redir);
                         let mut name_existing = String::new();
                         self.extr_prepare_name(arc, &redir, &mut name_existing);
                         if file_create_mode && !name_existing.is_empty() {
-                            if t == FsRedir::Hardlink {
+                            if t == FsRedirect::Hardlink {
                                 let c = self.cmd.borrow().clone();
                                 link_success = extract_hardlink(&c, &self.dest_file_name, &name_existing);
                             } else {
@@ -842,7 +842,7 @@ impl CmdExtract {
                                 link_success = self.extract_file_copy(&mut cur_file, &an, &redir, &d, &name_existing, arc.file_head.unp_size);
                             }
                         }
-                    } else if matches!(t, FsRedir::UnixSymlink | FsRedir::WinSymlink | FsRedir::Junction) {
+                    } else if matches!(t, FsRedirect::UnixSymlink | FsRedirect::WinSymlink | FsRedirect::Junction) {
                         if file_create_mode {
                             let mut up_link = false;
                             let c = self.cmd.borrow().clone();
@@ -852,7 +852,7 @@ impl CmdExtract {
                             self.last_checked_symlink.clear();
                         }
                     } else {
-                        ui_msg(UiMsg::UnknownExtra(arc.file_name().to_string(), arc_file_name.clone()));
+                        ui_msg(UiMessage::UnknownExtra(arc.file_name().to_string(), arc_file_name.clone()));
                         link_success = false;
                     }
                     if !link_success || arc.format == RarFormat::Rar15 && !file_create_mode {
@@ -875,9 +875,9 @@ impl CmdExtract {
                         if self.unp.init(win_size, solid_flag).is_err() {
                             if win_size >= 0x40000000 {
                                 let gb = (win_size / 0x40000000 + if !win_size.is_multiple_of(0x40000000) { 1 } else { 0 }) as u32;
-                                ui_msg(UiMsg::ExtrDictOutMem(arc.file_name().to_string(), gb));
+                                ui_msg(UiMessage::ExtrDictOutMem(arc.file_name().to_string(), gb));
                             }
-                            errhnd::bad_alloc();
+                            error_handler::bad_alloc();
                         }
                         self.unp.set_dest_size(unp_size);
                         let mut ctx = DataIoCtx { io: &mut self.data_io, arc, dest: Some(&mut cur_file) };
@@ -901,7 +901,7 @@ impl CmdExtract {
                 if !skip_solid && show_checksum {
                     if valid_crc {
                         if command != 'P' && command != 'I' && !disable_names {
-                            let ok = if arc.file_head.file_hash.kind == HashType::None { "  ?" } else { MOk };
+                            let ok = if arc.file_head.file_hash.kind == HashType::None { "  ?" } else { MSG_OK };
                             mprintf(&wfmt!("%s%s ", if disable_percentage { " " } else { "\x08\x08\x08\x08\x08 " }, ok));
                         }
                     } else {
@@ -909,30 +909,30 @@ impl CmdExtract {
                             && (!arc.file_head.use_psw_check || arc.broken_header)
                             && !self.any_solid_data_unpacked_well
                         {
-                            ui_msg(UiMsg::ChecksumEnc(arc.file_name().to_string(), arc_file_name.clone()));
+                            ui_msg(UiMessage::ChecksumEnc(arc.file_name().to_string(), arc_file_name.clone()));
                         } else {
-                            ui_msg(UiMsg::Checksum(arc.file_name().to_string(), arc_file_name.clone()));
+                            ui_msg(UiMessage::Checksum(arc.file_name().to_string(), arc_file_name.clone()));
                         }
                         broken_file = true;
-                        set_error_code(RARX_CRC);
+                        set_error_code(EXIT_CRC_ERROR);
                     }
                 } else if skip_solid {
                     mprintf("\x08\x08\x08\x08\x08     ");
                 }
                 if !test_mode && (command == 'X' || command == 'E') && (!link_entry || link_success) && (!broken_file || keep_broken) {
-                    let set_all = !link_entry || arc.file_head.redir_type == FsRedir::FileCopy;
+                    let set_all = !link_entry || arc.file_head.redir_type == FsRedirect::FileCopy;
                     let set_time_and_size = set_all;
-                    let set_attr = set_all || arc.file_head.redir_type == FsRedir::Hardlink;
-                    let set_extra = set_all || arc.file_head.redir_type == FsRedir::UnixSymlink;
+                    let set_attr = set_all || arc.file_head.redir_type == FsRedirect::Hardlink;
+                    let set_extra = set_all || arc.file_head.redir_type == FsRedirect::UnixSymlink;
                     let c = self.cmd.borrow().clone();
                     let mtime = if c.xmtime == ExtTimeMode::None { None } else { Some(arc.file_head.mtime) };
                     let atime = if c.xatime == ExtTimeMode::None { None } else { Some(arc.file_head.atime) };
                     let ctime = if c.xctime == ExtTimeMode::None { None } else { Some(arc.file_head.ctime) };
                     if set_time_and_size {
                         if cfg!(windows) {
-                            arc.motw.create_zone_id_stream(&self.dest_file_name, &c.motw_list);
-                            if c.set_compressed_attr && arc.file_head.file_attr & crate::winsys::FILE_ATTRIBUTE_COMPRESSED != 0 {
-                                crate::winsys::set_compression(&self.dest_file_name);
+                            arc.mark_of_the_web.create_zone_id_stream(&self.dest_file_name, &c.motw_list);
+                            if c.set_compressed_attr && arc.file_head.file_attr & crate::windows_sys::FILE_ATTRIBUTE_COMPRESSED != 0 {
+                                crate::windows_sys::set_compression(&self.dest_file_name);
                             }
                         }
                         cur_file.keep();
@@ -954,7 +954,7 @@ impl CmdExtract {
                             attr &= !(0o4000 | 0o2000);
                         }
                         if !c.ignore_general_attr && !set_file_attr(&self.dest_file_name, attr) {
-                            ui_msg(UiMsg::FileAttr(arc.file_name().to_string(), self.dest_file_name.clone()));
+                            ui_msg(UiMessage::FileAttr(arc.file_name().to_string(), self.dest_file_name.clone()));
                             sys_err_msg();
                         }
                     }
@@ -1014,16 +1014,16 @@ impl CmdExtract {
                 }
             }
             if open_failed {
-                errhnd::open_error_msg("", &tmp_existing);
-                ui_msg(UiMsg::FileCopy(arc_name.to_string(), tmp_existing, name_new.to_string()));
-                ui_msg(UiMsg::FileCopyHint(arc_name.to_string()));
+                error_handler::open_error_msg("", &tmp_existing);
+                ui_msg(UiMessage::FileCopy(arc_name.to_string(), tmp_existing, name_new.to_string()));
+                ui_msg(UiMessage::FileCopyHint(arc_name.to_string()));
                 return false;
             }
         }
         let mut buf = vec![0u8; 0x100000];
         let mut copy_size = 0i64;
         loop {
-            errhnd::wait();
+            error_handler::wait();
             let r = existing.read(&mut buf);
             if r <= 0 {
                 break;
@@ -1097,7 +1097,7 @@ impl CmdExtract {
             if disk.is_ascii_uppercase() && at(&cur_name, 1) == '_' && is_path_div(at(&cur_name, 2)) {
                 *dest_name = format!("{}:{}", cur_name[0], cur_name[2..].iter().collect::<String>());
             } else if at(&cur_name, 0) == '_' && at(&cur_name, 1) == '_' {
-                *dest_name = format!("{}{}{}", CPATHDIVIDER, CPATHDIVIDER, cur_name[2..].iter().collect::<String>());
+                *dest_name = format!("{}{}{}", PATH_DIVIDER, PATH_DIVIDER, cur_name[2..].iter().collect::<String>());
             } else {
                 abs_paths = false;
             }
@@ -1116,23 +1116,23 @@ impl CmdExtract {
 
     fn extr_get_password(&mut self, arc: &Archive, arc_file_name: &str) -> bool {
         if !self.cmd.borrow().password_set() {
-            match crate::consio::get_console_password(crate::consio::PasswordType::File, arc_file_name) {
+            match crate::console::get_console_password(crate::console::PasswordType::File, arc_file_name) {
                 Some(p) if !p.is_empty() => {
                     let mut c = self.cmd.borrow_mut();
                     c.password = Some(p);
                     c.manual_password = true;
                 }
                 _ => {
-                    ui_msg(UiMsg::IncErrCount);
+                    ui_msg(UiMessage::IncErrCount);
                     return false;
                 }
             }
         } else if !self.global_password && !arc.file_head.solid {
-            eprintf(&wfmt!(MUseCurPsw, arc_file_name));
+            eprintf(&wfmt!(MSG_USE_CUR_PSW, arc_file_name));
             let all_yes = self.cmd.borrow().all_yes;
-            match if all_yes { 1 } else { ask(MYesNoAll) } {
-                -1 => errhnd::exit(RARX_USERBREAK),
-                2 => match crate::consio::get_console_password(crate::consio::PasswordType::File, arc_file_name) {
+            match if all_yes { 1 } else { ask(MSG_YES_NO_ALL) } {
+                -1 => error_handler::exit(EXIT_INTERRUPTED),
+                2 => match crate::console::get_console_password(crate::console::PasswordType::File, arc_file_name) {
                     Some(p) if !p.is_empty() => self.cmd.borrow_mut().password = Some(p),
                     _ => return false,
                 },
@@ -1147,8 +1147,8 @@ impl CmdExtract {
         let c = self.cmd.borrow().clone();
         if c.test {
             if !c.disable_names {
-                mprintf(&wfmt!(MExtrTestFile, arc_file_name));
-                mprintf(&wfmt!(" %s", MOk));
+                mprintf(&wfmt!(MSG_EXTR_TEST_FILE, arc_file_name));
+                mprintf(&wfmt!(" %s", MSG_OK));
             }
             return;
         }
@@ -1158,7 +1158,7 @@ impl CmdExtract {
         }
         let mut md = make_dir(&self.dest_file_name, !c.ignore_general_attr, file_attr);
         let mut dir_exist = false;
-        if md != MkdirCode::Success {
+        if md != MkdirResult::Success {
             dir_exist = file_exist(&self.dest_file_name);
             if dir_exist && !is_dir(get_file_attr(&self.dest_file_name)) {
                 let mut d = self.dest_file_name.clone();
@@ -1172,11 +1172,11 @@ impl CmdExtract {
             if !dir_exist {
                 create_path(&self.dest_file_name, true, c.disable_names);
                 md = make_dir(&self.dest_file_name, !c.ignore_general_attr, file_attr);
-                if md != MkdirCode::Success && !is_name_usable(&self.dest_file_name) {
-                    ui_msg(UiMsg::CorrectingName(arc.file_name().to_string()));
+                if md != MkdirResult::Success && !is_name_usable(&self.dest_file_name) {
+                    ui_msg(UiMessage::CorrectingName(arc.file_name().to_string()));
                     let orig = self.dest_file_name.clone();
                     make_name_usable(&mut self.dest_file_name, true);
-                    ui_msg(UiMsg::Renaming(arc.file_name().to_string(), orig, self.dest_file_name.clone()));
+                    ui_msg(UiMessage::Renaming(arc.file_name().to_string(), orig, self.dest_file_name.clone()));
                     dir_exist = file_exist(&self.dest_file_name) && is_dir(get_file_attr(&self.dest_file_name));
                     if !dir_exist
                         && (c.absolute_links
@@ -1189,7 +1189,7 @@ impl CmdExtract {
                 }
             }
         }
-        if md == MkdirCode::Success {
+        if md == MkdirResult::Success {
             if !c.disable_names {
                 dir_created_msg(&self.dest_file_name);
             }
@@ -1203,14 +1203,14 @@ impl CmdExtract {
             }
             self.prev_processed = true;
         } else {
-            ui_msg(UiMsg::DirCreate(arc.file_name().to_string(), self.dest_file_name.clone()));
+            ui_msg(UiMessage::DirCreate(arc.file_name().to_string(), self.dest_file_name.clone()));
             sys_err_msg();
-            set_error_code(RARX_CREATE);
+            set_error_code(EXIT_CREATE_ERROR);
         }
         if self.prev_processed {
             let d = self.dest_file_name.clone();
-            if cfg!(windows) && c.set_compressed_attr && file_attr & crate::winsys::FILE_ATTRIBUTE_COMPRESSED != 0 {
-                crate::winsys::set_compression(&d);
+            if cfg!(windows) && c.set_compressed_attr && file_attr & crate::windows_sys::FILE_ATTRIBUTE_COMPRESSED != 0 {
+                crate::windows_sys::set_compression(&d);
             }
             set_file_header_extra(&c, arc, &d);
             let mtime = if c.xmtime == ExtTimeMode::None { None } else { Some(arc.file_head.mtime) };
@@ -1238,12 +1238,12 @@ impl CmdExtract {
             if !ok {
                 success = false;
                 if !reject {
-                    errhnd::create_error_msg(arc.file_name(), &self.dest_file_name);
+                    error_handler::create_error_msg(arc.file_name(), &self.dest_file_name);
                     if file_exist(&self.dest_file_name) && is_dir(get_file_attr(&self.dest_file_name)) {
-                        ui_msg(UiMsg::DirNameExists);
+                        ui_msg(UiMessage::DirNameExists);
                     }
                     if !is_name_usable(&self.dest_file_name) {
-                        ui_msg(UiMsg::CorrectingName(arc.file_name().to_string()));
+                        ui_msg(UiMessage::CorrectingName(arc.file_name().to_string()));
                         let orig = self.dest_file_name.clone();
                         make_name_usable(&mut self.dest_file_name, true);
                         let (absolute_links, ep, disable_names) = {
@@ -1259,10 +1259,10 @@ impl CmdExtract {
                             };
                             self.dest_file_name = d;
                             if ok {
-                                ui_msg(UiMsg::Renaming(arc.file_name().to_string(), orig, self.dest_file_name.clone()));
+                                ui_msg(UiMessage::Renaming(arc.file_name().to_string(), orig, self.dest_file_name.clone()));
                                 success = true;
                             } else {
-                                errhnd::create_error_msg(arc.file_name(), &self.dest_file_name);
+                                error_handler::create_error_msg(arc.file_name(), &self.dest_file_name);
                             }
                         }
                     }
@@ -1286,9 +1286,9 @@ impl CmdExtract {
             wrong = true;
         }
         if wrong {
-            errhnd::unknown_method_msg(arc.file_name(), arc_file_name);
+            error_handler::unknown_method_msg(arc.file_name(), arc_file_name);
             if !arc.broken_header {
-                ui_msg(UiMsg::NewerRar(arc.file_name().to_string()));
+                ui_msg(UiMessage::NewerRar(arc.file_name().to_string()));
             }
         }
         !wrong
@@ -1321,13 +1321,13 @@ impl CmdExtract {
             }
             open_next = false;
             while arc.read_header() > 0 {
-                crate::errhnd::wait();
+                crate::error_handler::wait();
                 let ht = arc.get_header_type();
-                if ht == HEAD_ENDARC {
+                if ht == HEADER_ENDARC {
                     open_next |= arc.end_arc_head.next_volume;
                     break;
                 }
-                if ht == HEAD_FILE {
+                if ht == HEADER_FILE {
                     if (arc.format == RarFormat::Rar14 || arc.format == RarFormat::Rar15) && arc.file_head.unp_ver <= 15 {
                         open_next = false;
                         break;
@@ -1336,7 +1336,7 @@ impl CmdExtract {
                         if !match_found
                             && !arc.file_head.solid
                             && !arc.file_head.dir
-                            && arc.file_head.redir_type == FsRedir::None
+                            && arc.file_head.redir_type == FsRedirect::None
                             && arc.file_head.method != 0
                         {
                             if !first_volume {
@@ -1350,7 +1350,7 @@ impl CmdExtract {
                             match_found = true;
                             prev_matched = true;
                             self.analyze.end_pos = 0;
-                            if arc.file_head.redir_type == FsRedir::FileCopy {
+                            if arc.file_head.redir_type == FsRedirect::FileCopy {
                                 let mut added = false;
                                 for r in self.ref_list.iter_mut() {
                                     if arc.file_head.redir_name == r.ref_name {
@@ -1427,7 +1427,7 @@ impl CmdExtract {
         if ui_dict_limit(arc_file_name, arc.file_head.win_size, limit.max(ws)) {
             self.cmd.borrow_mut().win_size_limit = arc.file_head.win_size;
         } else {
-            set_error_code(RARX_FATAL);
+            set_error_code(EXIT_FATAL);
             arc.seek_to_next();
             return false;
         }
@@ -1439,7 +1439,7 @@ impl CmdExtract {
 /// and sends their recorded console output to the main thread.
 fn extract_worker(
     shared: &crate::parallel::Shared,
-    mut cmd_data: crate::cmddata::CommandData,
+    mut cmd_data: crate::command_data::CommandData,
     threads: u32,
     arc_name: &str,
     settings: crate::parallel::ThreadSettings,
@@ -1450,29 +1450,29 @@ fn extract_worker(
     use std::panic::{catch_unwind, AssertUnwindSafe};
     settings.apply();
     cmd_data.threads = threads;
-    let cmd: CmdRef = std::rc::Rc::new(std::cell::RefCell::new(cmd_data));
+    let cmd: CommandRef = std::rc::Rc::new(std::cell::RefCell::new(cmd_data));
     let mut counters = Counters::default();
     // Messages issued when opening the archive were already shown by the
     // main thread.
-    crate::consio::capture_start();
+    crate::console::capture_start();
     let opened = catch_unwind(AssertUnwindSafe(|| {
         let mut arc = Archive::new(cmd.clone());
         (arc.w_open(arc_name) && arc.is_archive(true)).then_some(arc)
     }));
-    crate::consio::capture_take();
+    crate::console::capture_take();
     let mut arc = match opened {
         Ok(Some(a)) => a,
         _ => return counters,
     };
-    let mut ex = CmdExtract::new(cmd.clone());
+    let mut ex = ExtractCommand::new(cmd.clone());
     ex.arc_name = arc_name.to_string();
     ex.extract_archive_init(&mut arc);
     ex.data_io.total_arc_size = total_size;
     ex.data_io.processed_arc_size = processed_size;
     while let Some(i) = shared.take() {
-        crate::consio::capture_start();
+        crate::console::capture_start();
         let r = catch_unwind(AssertUnwindSafe(|| ex.process_group(&mut arc, &shared.plan.groups[i].headers)));
-        let events = crate::consio::capture_take();
+        let events = crate::console::capture_take();
         let (proceed, fatal) = match r {
             Ok(p) => (p, None),
             Err(e) => (false, Some(fatal_code(&*e))),

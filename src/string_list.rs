@@ -41,7 +41,7 @@ impl StringList {
         &self.items
     }
     pub fn search(&self, s: &str, case_sensitive: bool) -> bool {
-        self.items.iter().any(|x| if case_sensitive { x == s } else { crate::strfn::wcsicomp_eq(x, s) })
+        self.items.iter().any(|x| if case_sensitive { x == s } else { crate::string_ops::wcsicomp_eq(x, s) })
     }
     pub fn save_position(&mut self) {
         self.saved.push(self.pos);

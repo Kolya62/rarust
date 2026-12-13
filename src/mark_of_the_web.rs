@@ -15,10 +15,10 @@
 //! 2 (Trusted sites), 3 (Internet) or 4 (Restricted sites).
 
 use crate::file::{File, FMF_READ};
-use crate::matchfn::{cmp_name, MATCH_NAMES};
-use crate::pathfn::get_ext_pos;
-use crate::strfn::wcsicomp_eq;
-use crate::strlist::StringList;
+use crate::pattern_match::{cmp_name, MATCH_NAMES};
+use crate::path_ops::get_ext_pos;
+use crate::string_ops::wcsicomp_eq;
+use crate::string_list::StringList;
 
 const MOTW_STREAM_MAX_SIZE: usize = 4096;
 /// Must start from ':'.

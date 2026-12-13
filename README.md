@@ -71,7 +71,7 @@ Highlights:
   for them. Use `-mt1` to extract sequentially.
 - **Robust.** Fuzzed with corrupted archives: no panics and no hangs.
 - **Minimal unsafe code.** Only operating system calls in two small modules,
-  `src/win32.rs` and `src/unixsig.rs`. Everything else is safe Rust.
+  `src/win32.rs` and `src/unix_signal.rs`. Everything else is safe Rust.
 
 ## Quick start
 
@@ -152,7 +152,7 @@ Run `rarust` without parameters for the full list of switches.
 
 ## Building
 
-Requires Rust 1.100 or newer.
+Requires Rust 1.100.1 or newer.
 
 ```bash
 cargo build --release            # Linux and other Unix systems
@@ -205,20 +205,20 @@ The C runtime is linked statically (see `.cargo/config.toml`), so
 ```text
 src/
 ├── main.rs, lib.rs      Command line entry point
-├── cmddata.rs           Command line and switch parsing
+├── command_data.rs           Command line and switch parsing
 ├── archive.rs           Archive headers (RAR 1.4, 1.5–4.x, 5.0)
-├── rar4hdr.rs           RAR 1.4 and 1.5–4.x header parsers
-├── rar5hdr.rs           RAR 5.0 header parser
+├── header_v4.rs           RAR 1.4 and 1.5–4.x header parsers
+├── header_v5.rs           RAR 5.0 header parser
 ├── extract.rs, list.rs  Extract, test and list commands
 ├── unpack/              Decompressors: rar15, rar2, rar3 (+ PPMd), rar5
 ├── crypt/               RAR 1.3–3.x ciphers, AES
 ├── hash/                CRC32, BLAKE2sp, SHA-1, SHA-256, HMAC, PBKDF2
-├── recvol/              Recovery volumes (Reed-Solomon 8 and 16 bit)
+├── recovery_volume/              Recovery volumes (Reed-Solomon 8 and 16 bit)
 ├── volume.rs            Multivolume archives
-├── extinfo.rs, motw.rs  Links, owners, ACLs, streams, Mark of the Web
-├── tz.rs, timefn.rs     Time zones (TZif, POSIX TZ rules) and time formats
-├── win32.rs, winsys.rs  Windows API calls and services
-└── unixsig.rs           Unix signal handling
+├── extra_info.rs, mark_of_the_web.rs  Links, owners, ACLs, streams, Mark of the Web
+├── tz.rs, time_ops.rs     Time zones (TZif, POSIX TZ rules) and time formats
+├── win32.rs, windows_sys.rs  Windows API calls and services
+└── unix_signal.rs           Unix signal handling
 ```
 
 ## Testing

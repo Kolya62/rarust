@@ -13,11 +13,11 @@
 //! main thread, because file system operations dominate for them.
 
 use crate::archive::Archive;
-use crate::cmddata::{CommandData, OverwriteMode};
-use crate::consio::{self, CapturedEvent};
-use crate::errhnd::{self, RarExit, RARX_FATAL};
+use crate::command_data::{CommandData, OverwriteMode};
+use crate::console::{self, CapturedEvent};
+use crate::error_handler::{self, RarExit, EXIT_FATAL};
 use crate::headers::*;
-use crate::pathfn::{convert_path, is_path_div, is_wildcard, point_to_name};
+use crate::path_ops::{convert_path, is_path_div, is_wildcard, point_to_name};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -89,11 +89,11 @@ pub fn plan(cmd: &CommandData, arc: &mut Archive, command: char) -> Option<Plan>
     // Read headers silently. Any message or error means a damaged archive,
     // which is extracted sequentially to report problems in usual order.
     let start = arc.tell();
-    let errors = errhnd::error_state();
-    consio::capture_start();
+    let errors = error_handler::error_state();
+    console::capture_start();
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan(cmd, arc, command)));
-    let events = consio::capture_take();
-    errhnd::restore_error_state(errors);
+    let events = console::capture_take();
+    error_handler::restore_error_state(errors);
     arc.seek(start, crate::file::SEEK_SET);
     match r {
         Ok(plan) if events.is_empty() && !arc.broken_header => plan,
@@ -159,7 +159,7 @@ fn scan(cmd: &CommandData, arc: &mut Archive, command: char) -> Option<Plan> {
     // Name transformations other than path removal are not tracked, so
     // compare only names without path for them.
     let flat_names = command == 'E'
-        || cmd.excl_path != crate::cmddata::PathExclMode::Unchanged
+        || cmd.excl_path != crate::command_data::PathExclMode::Unchanged
         || !cmd.arc_path.is_empty()
         || !cmd.excl_arc_path.is_empty();
     loop {
@@ -174,16 +174,16 @@ fn scan(cmd: &CommandData, arc: &mut Archive, command: char) -> Option<Plan> {
         }
         let pos = arc.cur_block_pos;
         let ht = arc.get_header_type();
-        if ht == HEAD_ENDARC {
+        if ht == HEADER_ENDARC {
             if arc.end_arc_head.next_volume {
                 return None;
             }
             end_pos = pos;
             break;
         }
-        if ht == HEAD_FILE {
+        if ht == HEADER_FILE {
             let h = &arc.file_head;
-            if h.split_before || h.split_after || h.solid || h.redir_type != FsRedir::None {
+            if h.split_before || h.split_after || h.solid || h.redir_type != FsRedirect::None {
                 return None;
             }
             if h.encrypted && !cmd.password_set() {
@@ -223,7 +223,7 @@ fn scan(cmd: &CommandData, arc: &mut Archive, command: char) -> Option<Plan> {
 /// Settings stored per thread, which workers must inherit.
 #[derive(Clone, Copy)]
 pub struct ThreadSettings {
-    msg_stream: consio::MessageType,
+    msg_stream: console::MessageType,
     prohibit_input: bool,
     silent: bool,
     sound: bool,
@@ -232,19 +232,19 @@ pub struct ThreadSettings {
 impl ThreadSettings {
     pub fn current() -> Self {
         ThreadSettings {
-            msg_stream: consio::get_console_msg_stream(),
-            prohibit_input: consio::is_input_prohibited(),
-            silent: errhnd::is_silent(),
+            msg_stream: console::get_console_msg_stream(),
+            prohibit_input: console::is_input_prohibited(),
+            silent: error_handler::is_silent(),
             sound: crate::ui::sound_on(),
         }
     }
 
     pub fn apply(&self) {
-        consio::set_console_msg_stream(self.msg_stream);
+        console::set_console_msg_stream(self.msg_stream);
         if self.prohibit_input {
-            consio::prohibit_console_input();
+            console::prohibit_console_input();
         }
-        errhnd::set_silent(self.silent);
+        error_handler::set_silent(self.silent);
         crate::ui::ui_init(self.sound);
     }
 }
@@ -253,7 +253,7 @@ impl ThreadSettings {
 pub fn fatal_code(e: &(dyn std::any::Any + Send)) -> i32 {
     match e.downcast_ref::<RarExit>() {
         Some(RarExit(code)) => *code,
-        None => RARX_FATAL,
+        None => EXIT_FATAL,
     }
 }
 

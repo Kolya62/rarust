@@ -3,14 +3,14 @@
 //! File system helpers.
 
 use crate::find::{fast_find, FindData};
-use crate::loclang::*;
-use crate::pathfn::{chars, get_last_char, is_path_div, is_wildcard};
-use crate::timefn::RarTime;
+use crate::messages::*;
+use crate::path_ops::{chars, get_last_char, is_path_div, is_wildcard};
+use crate::time_ops::RarTime;
 use crate::unicode::to_path;
 use crate::wfmt;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MkdirCode {
+pub enum MkdirResult {
     Success,
     Error,
     BadPath,
@@ -37,12 +37,12 @@ pub fn set_parallel_dirs(active: bool) {
 /// is shown only once, for the first file in archive order needing the
 /// directory, like in sequential extraction.
 pub fn dir_created_msg(dir: &str) {
-    let m = crate::consio::get_console_msg_stream();
-    if m == crate::consio::MessageType::Null || m == crate::consio::MessageType::ErrOnly {
+    let m = crate::console::get_console_msg_stream();
+    if m == crate::console::MessageType::Null || m == crate::console::MessageType::ErrOnly {
         return;
     }
-    let text = wfmt!(MCreatDir, dir) + &wfmt!(" %s", MOk);
-    if crate::consio::capture_event(crate::consio::CapturedEvent::DirCreated(dir.to_string(), text.clone())) {
+    let text = wfmt!(MSG_CREAT_DIR, dir) + &wfmt!(" %s", MSG_OK);
+    if crate::console::capture_event(crate::console::CapturedEvent::DirCreated(dir.to_string(), text.clone())) {
         return;
     }
     announce_dir(dir, &text);
@@ -55,7 +55,7 @@ pub fn announce_dir(dir: &str, text: &str) {
             return;
         }
     }
-    crate::consio::mprintf(text);
+    crate::console::mprintf(text);
 }
 
 /// In parallel extraction, report parent directories of `path` created
@@ -79,16 +79,16 @@ pub fn announce_parents(path: &str) {
     }
 }
 
-pub fn make_dir(name: &str, set_attr: bool, attr: u32) -> MkdirCode {
+pub fn make_dir(name: &str, set_attr: bool, attr: u32) -> MkdirResult {
     let mut dirs = parallel_dirs();
     if let Some((created, _)) = dirs.as_mut() {
         // Report directories created by other workers as created here, so
         // every file reports them as if extracted sequentially.
         let r = make_dir_raw(name, set_attr, attr);
-        if r == MkdirCode::Success {
+        if r == MkdirResult::Success {
             created.insert(name.to_string());
         } else if created.contains(name) {
-            return MkdirCode::Success;
+            return MkdirResult::Success;
         }
         return r;
     }
@@ -96,7 +96,7 @@ pub fn make_dir(name: &str, set_attr: bool, attr: u32) -> MkdirCode {
     make_dir_raw(name, set_attr, attr)
 }
 
-fn make_dir_raw(name: &str, set_attr: bool, attr: u32) -> MkdirCode {
+fn make_dir_raw(name: &str, set_attr: bool, attr: u32) -> MkdirResult {
     #[allow(unused_mut)]
     let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
@@ -111,21 +111,21 @@ fn make_dir_raw(name: &str, set_attr: bool, attr: u32) -> MkdirCode {
             if cfg!(windows) && set_attr {
                 set_file_attr(name, attr);
             }
-            MkdirCode::Success
+            MkdirResult::Success
         }
         Err(e) => {
-            crate::errhnd::set_os_error(&e);
+            crate::error_handler::set_os_error(&e);
             if e.kind() == std::io::ErrorKind::NotFound {
-                MkdirCode::BadPath
+                MkdirResult::BadPath
             } else {
-                MkdirCode::Error
+                MkdirResult::Error
             }
         }
     }
 }
 
 pub fn create_dir(name: &str) -> bool {
-    make_dir(name, false, 0) == MkdirCode::Success
+    make_dir(name, false, 0) == MkdirResult::Success
 }
 
 pub fn create_path(path: &str, skip_last_name: bool, silent: bool) -> bool {
@@ -141,14 +141,14 @@ pub fn create_path(path: &str, skip_last_name: bool, silent: bool) -> bool {
                 continue;
             }
             let dir: String = v[..i].iter().collect();
-            success = make_dir(&dir, true, dir_attr) == MkdirCode::Success;
+            success = make_dir(&dir, true, dir_attr) == MkdirResult::Success;
             if success && !silent {
                 dir_created_msg(&dir);
             }
         }
     }
     if !skip_last_name && !is_path_div(get_last_char(path)) {
-        success = make_dir(path, true, dir_attr) == MkdirCode::Success;
+        success = make_dir(path, true, dir_attr) == MkdirResult::Success;
     }
     success
 }
@@ -214,13 +214,13 @@ pub fn set_file_attr(name: &str, attr: u32) -> bool {
         match std::fs::set_permissions(to_path(name), std::fs::Permissions::from_mode(attr & 0o7777)) {
             Ok(()) => true,
             Err(e) => {
-                crate::errhnd::set_os_error(&e);
+                crate::error_handler::set_os_error(&e);
                 false
             }
         }
     }
     #[cfg(windows)]
-    return crate::winsys::set_file_attr(name, attr);
+    return crate::windows_sys::set_file_attr(name, attr);
     #[cfg(not(any(unix, windows)))]
     {
         let p = to_path(name);
@@ -247,7 +247,7 @@ pub fn del_file(name: &str) -> bool {
     match std::fs::remove_file(to_path(name)) {
         Ok(()) => true,
         Err(e) => {
-            crate::errhnd::set_os_error(&e);
+            crate::error_handler::set_os_error(&e);
             false
         }
     }
@@ -304,7 +304,7 @@ pub fn links_to_dirs(src_name: &str, skip_part: &str, last_checked: &mut String)
                 let p: String = path_v[..i].iter().collect();
                 let mut fd = FindData::default();
                 if fast_find(&p, &mut fd, true) && fd.is_link && !del_dir(&p) && !del_file(&p) {
-                    crate::errhnd::create_error_msg("", src_name);
+                    crate::error_handler::create_error_msg("", src_name);
                     return false;
                 }
             }

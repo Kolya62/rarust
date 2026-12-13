@@ -6,9 +6,9 @@
 //! nothing, callers check `cfg!(windows)` before using them.
 
 #[cfg(windows)]
-use crate::errhnd::*;
+use crate::error_handler::*;
 #[cfg(windows)]
-use crate::ui::{ui_msg, UiMsg};
+use crate::ui::{ui_msg, UiMessage};
 
 pub const FILE_ATTRIBUTE_COMPRESSED: u32 = 0x800;
 
@@ -25,7 +25,7 @@ fn report_os_error(code: u32) {
 #[cfg(windows)]
 fn need_admin_hint(code: u32) {
     if (code == win32::ERROR_ACCESS_DENIED || code == win32::ERROR_PRIVILEGE_NOT_HELD) && !win32::is_user_admin() {
-        ui_msg(UiMsg::NeedAdmin);
+        ui_msg(UiMessage::NeedAdmin);
     }
 }
 
@@ -102,10 +102,10 @@ pub fn create_reparse_point(name: &str, junction: bool, subst: &str, print: &str
         match win32::set_reparse_point(name, &data) {
             Ok(()) => true,
             Err(e) => {
-                ui_msg(UiMsg::SLinkCreate(String::new(), name.to_string()));
+                ui_msg(UiMessage::SLinkCreate(String::new(), name.to_string()));
                 need_admin_hint(e);
                 report_os_error(e);
-                set_error_code(RARX_CREATE);
+                set_error_code(EXIT_CREATE_ERROR);
                 if is_dir {
                     let _ = std::fs::remove_dir(name);
                 } else {
@@ -188,12 +188,12 @@ pub fn set_acl(arc_name: &str, file_name: &str, sd: &[u8]) {
         const ERROR_INVALID_SECURITY_DESCR: u32 = 1338;
         let r = if valid_relative_sd(sd) { win32::set_file_security(file_name, si, sd) } else { Err(ERROR_INVALID_SECURITY_DESCR) };
         if let Err(e) = r {
-            ui_msg(UiMsg::AclSet(arc_name.to_string(), file_name.to_string()));
+            ui_msg(UiMessage::AclSet(arc_name.to_string(), file_name.to_string()));
             report_os_error(e);
             if e == win32::ERROR_ACCESS_DENIED && !win32::is_user_admin() {
-                ui_msg(UiMsg::NeedAdmin);
+                ui_msg(UiMessage::NeedAdmin);
             }
-            set_error_code(RARX_WARNING);
+            set_error_code(EXIT_WARNING);
         }
     }
     #[cfg(not(windows))]

@@ -4,16 +4,16 @@
 //! sanitizing names from archives, and archive names generated from the
 //! current date.
 
-use crate::strfn::{atoiw, toupperw, wcsicomp_eq};
+use crate::string_ops::{atoiw, toupperw, wcsicomp_eq};
 
 #[cfg(unix)]
-pub const CPATHDIVIDER: char = '/';
+pub const PATH_DIVIDER: char = '/';
 #[cfg(not(unix))]
-pub const CPATHDIVIDER: char = '\\';
+pub const PATH_DIVIDER: char = '\\';
 
 /// Path separator of this system; Windows accepts both slashes.
 pub fn is_path_div(c: char) -> bool {
-    c == CPATHDIVIDER || (!cfg!(unix) && c == '/')
+    c == PATH_DIVIDER || (!cfg!(unix) && c == '/')
 }
 
 pub fn is_drive_div(c: char) -> bool {
@@ -147,8 +147,8 @@ pub fn is_wildcard(s: &str) -> bool {
 }
 
 pub fn add_end_slash(path: &mut String) {
-    if !path.is_empty() && !path.ends_with(CPATHDIVIDER) {
-        path.push(CPATHDIVIDER);
+    if !path.is_empty() && !path.ends_with(PATH_DIVIDER) {
+        path.push(PATH_DIVIDER);
     }
 }
 
@@ -393,14 +393,14 @@ pub fn vol_name_to_first_name(vol_name: &str, new_numbering: bool) -> (String, u
         num_start = get_ext_pos(&n).unwrap_or(0);
         n
     };
-    if !crate::filefn::file_exist(&name) {
+    if !crate::file_ops::file_exist(&name) {
         let mut mask = name.clone();
         set_ext(&mut mask, "*");
         let mut find = crate::find::FindFile::new();
         find.set_mask(&mask);
         let mut fd = crate::find::FindData::default();
         while find.next(&mut fd, false) {
-            let cmd = std::rc::Rc::new(std::cell::RefCell::new(crate::cmddata::CommandData::new()));
+            let cmd = std::rc::Rc::new(std::cell::RefCell::new(crate::command_data::CommandData::new()));
             let mut arc = crate::archive::Archive::new(cmd);
             if arc.open(&fd.name, 0) && arc.is_archive(true) && arc.first_volume {
                 name = fd.name.clone();
@@ -466,7 +466,7 @@ fn gen_arc_name(arc_name: &mut String, generate_mask: &str, arc_number: u32, has
                 }
             }
             'N' => {
-                let digits = crate::strfn::get_digits(arc_number) as usize;
+                let digits = crate::string_ops::get_digits(arc_number) as usize;
                 let run = mask[i..].iter().take_while(|&&c| toupperw(c) == 'N').count();
                 for _ in run..digits {
                     mask.insert(i, 'N');
@@ -480,7 +480,7 @@ fn gen_arc_name(arc_name: &mut String, generate_mask: &str, arc_number: u32, has
         i += 1;
     }
 
-    let mut now = crate::timefn::RarTime::default();
+    let mut now = crate::time_ops::RarTime::default();
     now.set_current_time();
     let t = now.get_local();
     let ext = match get_ext_pos(arc_name) {
@@ -498,7 +498,7 @@ fn gen_arc_name(arc_name: &mut String, generate_mask: &str, arc_number: u32, has
     let mut week_start = t.yday as i32 - weekday;
     if week_start < 0 {
         week_start = if week_start <= -4 {
-            week_start + if crate::timefn::is_leap_year(t.year - 1) { 366 } else { 365 }
+            week_start + if crate::time_ops::is_leap_year(t.year - 1) { 366 } else { 365 }
         } else {
             0
         };
@@ -587,7 +587,7 @@ pub fn generate_archive_name(arc_name: &mut String, generate_mask: &str, archivi
             *arc_name = name;
             return;
         }
-        if !crate::filefn::file_exist(&name) {
+        if !crate::file_ops::file_exist(&name) {
             if !archiving && number > 1 {
                 name = arc_name.clone();
                 gen_arc_name(&mut name, generate_mask, number - 1, &mut has_number);
@@ -622,7 +622,7 @@ pub fn get_config_name(name: &str, check_exist: bool) -> String {
     let mut full = String::new();
     for p in (0..).map_while(enum_config_paths) {
         full = make_name(&p, name);
-        if !check_exist || crate::filefn::wild_file_exist(&full) {
+        if !check_exist || crate::file_ops::wild_file_exist(&full) {
             break;
         }
     }
@@ -671,8 +671,8 @@ pub fn make_name_compatible(name: &mut String) {
             let orig: String = v.iter().collect();
             v.insert(i, '_');
             let new: String = v.iter().collect();
-            crate::ui::ui_msg(crate::ui::UiMsg::CorrectingName(String::new()));
-            crate::ui::ui_msg(crate::ui::UiMsg::Renaming(String::new(), orig, new));
+            crate::ui::ui_msg(crate::ui::UiMessage::CorrectingName(String::new()));
+            crate::ui::ui_msg(crate::ui::UiMessage::Renaming(String::new(), orig, new));
             i += 1;
         }
         i += 1;

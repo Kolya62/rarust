@@ -74,7 +74,7 @@ All OK
 - **Надёжность.** Проверено фаззингом на повреждённых архивах: ни паник, ни
   зависаний.
 - **Минимум `unsafe`.** Только системные вызовы в двух небольших модулях,
-  `src/win32.rs` и `src/unixsig.rs`. Весь остальной код — безопасный Rust.
+  `src/win32.rs` и `src/unix_signal.rs`. Весь остальной код — безопасный Rust.
 
 ## Быстрый старт
 
@@ -155,7 +155,7 @@ rarust p -inul archive.rar readme.txt | less
 
 ## Сборка
 
-Нужен Rust 1.100 или новее.
+Нужен Rust 1.100.1 или новее.
 
 ```bash
 cargo build --release            # Linux и другие Unix-системы
@@ -209,20 +209,20 @@ cargo build --release --target x86_64-pc-windows-gnullvm
 ```text
 src/
 ├── main.rs, lib.rs      Точка входа командной строки
-├── cmddata.rs           Разбор командной строки и ключей
+├── command_data.rs           Разбор командной строки и ключей
 ├── archive.rs           Заголовки архивов (RAR 1.4, 1.5–4.x, 5.0)
-├── rar4hdr.rs           Разбор заголовков RAR 1.4 и 1.5–4.x
-├── rar5hdr.rs           Разбор заголовков RAR 5.0
+├── header_v4.rs           Разбор заголовков RAR 1.4 и 1.5–4.x
+├── header_v5.rs           Разбор заголовков RAR 5.0
 ├── extract.rs, list.rs  Команды распаковки, проверки и листинга
 ├── unpack/              Распаковщики: rar15, rar2, rar3 (+ PPMd), rar5
 ├── crypt/               Шифры RAR 1.3–3.x, AES
 ├── hash/                CRC32, BLAKE2sp, SHA-1, SHA-256, HMAC, PBKDF2
-├── recvol/              Тома восстановления (Рид-Соломон, 8 и 16 бит)
+├── recovery_volume/              Тома восстановления (Рид-Соломон, 8 и 16 бит)
 ├── volume.rs            Многотомные архивы
-├── extinfo.rs, motw.rs  Ссылки, владельцы, ACL, потоки, Mark of the Web
-├── tz.rs, timefn.rs     Часовые пояса (TZif, правила POSIX TZ) и форматы времени
-├── win32.rs, winsys.rs  Вызовы Windows API и функции Windows
-└── unixsig.rs           Обработка сигналов Unix
+├── extra_info.rs, mark_of_the_web.rs  Ссылки, владельцы, ACL, потоки, Mark of the Web
+├── tz.rs, time_ops.rs     Часовые пояса (TZif, правила POSIX TZ) и форматы времени
+├── win32.rs, windows_sys.rs  Вызовы Windows API и функции Windows
+└── unix_signal.rs           Обработка сигналов Unix
 ```
 
 ## Тестирование

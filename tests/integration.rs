@@ -192,9 +192,9 @@ fn recovery_volume_rebuild_all() {
         }
         let rev = d.join(rev).to_string_lossy().into_owned();
         let ok = std::thread::spawn(move || {
-            let cmd = std::rc::Rc::new(std::cell::RefCell::new(rarust::cmddata::CommandData::new()));
+            let cmd = std::rc::Rc::new(std::cell::RefCell::new(rarust::command_data::CommandData::new()));
             cmd.borrow_mut().disable_percentage = true;
-            rarust::recvol::rec_volumes_restore(&cmd, &rev, true)
+            rarust::recovery_volume::rec_volumes_restore(&cmd, &rev, true)
         })
         .join()
         .unwrap();

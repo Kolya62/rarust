@@ -16,18 +16,18 @@
 mod gf;
 
 use crate::archive::{Archive, RarFormat};
-use crate::cmddata::CmdRef;
-use crate::consio::mprintf;
-use crate::errhnd::{self, *};
+use crate::command_data::CommandRef;
+use crate::console::mprintf;
+use crate::error_handler::{self, *};
 use crate::file::{File, SEEK_END, SEEK_SET};
-use crate::filcreat::file_create;
-use crate::filefn::*;
+use crate::file_create::file_create;
+use crate::file_ops::*;
 use crate::find::{FindData, FindFile};
 use crate::hash::{DataHash, HashType};
-use crate::headers::HEAD_ENDARC;
-use crate::loclang::*;
-use crate::pathfn::*;
-use crate::strfn::atoiw;
+use crate::headers::HEADER_ENDARC;
+use crate::messages::*;
+use crate::path_ops::*;
+use crate::string_ops::atoiw;
 use crate::ui::*;
 use crate::wfmt;
 
@@ -102,11 +102,11 @@ fn is_rev5(f: &mut impl FnMut(&mut [u8]) -> i32) -> bool {
 
 /// Rebuilds missing volumes of the set `name` belongs to (a volume or a
 /// .rev file).
-pub fn rec_volumes_restore(cmd: &CmdRef, name: &str, silent: bool) -> bool {
+pub fn rec_volumes_restore(cmd: &CommandRef, name: &str, silent: bool) -> bool {
     let mut arc = Archive::new(cmd.clone());
     if !arc.open(name, 0) {
         if !silent {
-            errhnd::open_error_msg("", name);
+            error_handler::open_error_msg("", name);
         }
         return false;
     }
@@ -125,7 +125,7 @@ pub fn rec_volumes_restore(cmd: &CmdRef, name: &str, silent: bool) -> bool {
 }
 
 /// Checks the recovery volumes of an archive, or of the .rev file `name`.
-pub fn rec_volumes_test(cmd: &CmdRef, arc: Option<&mut Archive>, name: &str) {
+pub fn rec_volumes_test(cmd: &CommandRef, arc: Option<&mut Archive>, name: &str) {
     let rev_name = match arc {
         None => name.to_string(),
         Some(a) => match first_rev_name(name, a.new_numbering) {
@@ -135,7 +135,7 @@ pub fn rec_volumes_test(cmd: &CmdRef, arc: Option<&mut Archive>, name: &str) {
     };
     let mut rev = File::new();
     if !rev.open(&rev_name, 0) {
-        errhnd::open_error_msg("", &rev_name);
+        error_handler::open_error_msg("", &rev_name);
         return;
     }
     mprintf("\n");
@@ -177,17 +177,17 @@ fn test_rev_files(name: &str, mut check: impl FnMut(&mut File) -> bool) {
     while file_exist(&vol) {
         let mut f = File::new();
         if !f.open(&vol, 0) {
-            errhnd::open_error_msg("", &vol);
+            error_handler::open_error_msg("", &vol);
             next_volume_name(&mut vol, false);
             continue;
         }
-        mprintf(&wfmt!(MExtrTestFile, vol.as_str()));
+        mprintf(&wfmt!(MSG_EXTR_TEST_FILE, vol.as_str()));
         mprintf("     ");
         if check(&mut f) {
-            mprintf(&wfmt!("%s%s ", "\x08\x08\x08\x08\x08 ", MOk));
+            mprintf(&wfmt!("%s%s ", "\x08\x08\x08\x08\x08 ", MSG_OK));
         } else {
-            ui_msg(UiMsg::Checksum(vol.clone(), vol.clone()));
-            set_error_code(RARX_CRC);
+            ui_msg(UiMessage::Checksum(vol.clone(), vol.clone()));
+            set_error_code(EXIT_CRC_ERROR);
         }
         next_volume_name(&mut vol, false);
     }
@@ -234,7 +234,7 @@ fn rev3_numbers(name: &str, new_style: bool, base_len: usize) -> Option<[i32; 3]
         }
         let crc = (0..4).fold(0u32, |c, i| c | (f.get_byte() as u32) << (i * 8));
         if crc != file_crc(&mut f, Some(len - 4), false, false) {
-            ui_msg(UiMsg::MsgChecksum(name.to_string()));
+            ui_msg(UiMessage::MsgChecksum(name.to_string()));
             return None;
         }
     } else {
@@ -265,12 +265,12 @@ fn volume3_valid(arc: &mut Archive, name: &str) -> bool {
         return false;
     }
     while arc.read_header() != 0 {
-        if arc.get_header_type() == HEAD_ENDARC {
-            ui_msg(UiMsg::MsgString(name.to_string()));
+        if arc.get_header_type() == HEADER_ENDARC {
+            ui_msg(UiMessage::MsgString(name.to_string()));
             if arc.end_arc_head.data_crc {
                 let end = arc.cur_block_pos;
                 if arc.end_arc_head.arc_data_crc != file_crc(&mut arc.file, Some(end), false, false) {
-                    ui_msg(UiMsg::MsgChecksum(name.to_string()));
+                    ui_msg(UiMessage::MsgChecksum(name.to_string()));
                     return false;
                 }
             }
@@ -281,7 +281,7 @@ fn volume3_valid(arc: &mut Archive, name: &str) -> bool {
     true
 }
 
-fn restore3(cmd: &CmdRef, name: &str, silent: bool) -> bool {
+fn restore3(cmd: &CommandRef, name: &str, silent: bool) -> bool {
     let mut arc_name = name.to_string();
     let named_rev = cmp_ext(&arc_name, "rev");
     let mut new_style = false;
@@ -343,17 +343,17 @@ fn restore3(cmd: &CmdRef, name: &str, silent: bool) -> bool {
         }
         if new_style {
             if !checksum_msg {
-                ui_msg(UiMsg::RecVolCalcChecksum);
+                ui_msg(UiMessage::RecVolCalcChecksum);
                 checksum_msg = true;
             }
-            ui_msg(UiMsg::MsgString(cur.clone()));
+            ui_msg(UiMessage::MsgString(cur.clone()));
         }
         let Some(p) = rev3_numbers(&cur, new_style, base_len) else { continue };
         if p[0] <= 0 || p[1] <= 0 || p[2] <= 0 || p[1] + p[2] > 255 || p[0] + p[2] - 1 > 255 {
             continue;
         }
         if (rec_count != 0 && rec_count != p[1]) || (data_count != 0 && data_count != p[2]) {
-            ui_msg(UiMsg::RecVolDiffSets(cur, prev_name));
+            ui_msg(UiMessage::RecVolDiffSets(cur, prev_name));
             return false;
         }
         rec_count = p[1];
@@ -372,7 +372,7 @@ fn restore3(cmd: &CmdRef, name: &str, silent: bool) -> bool {
         found += 1;
     }
     if !silent || found != 0 {
-        ui_msg(UiMsg::RecVolFound(found));
+        ui_msg(UiMessage::RecVolFound(found));
     }
     if found == 0 {
         return false;
@@ -391,16 +391,16 @@ fn restore3(cmd: &CmdRef, name: &str, silent: bool) -> bool {
             if !ok {
                 a.close();
                 let bad = format!("{arc_name}.bad");
-                ui_msg(UiMsg::MsgBadArchive(arc_name.clone()));
-                ui_msg(UiMsg::MsgRenaming(arc_name.clone(), bad.clone()));
+                ui_msg(UiMessage::MsgBadArchive(arc_name.clone()));
+                ui_msg(UiMessage::MsgRenaming(arc_name.clone(), bad.clone()));
                 rename_file(&arc_name, &bad);
             }
             a.seek(0, SEEK_SET);
         }
         if !ok {
             if !a.file.create(&arc_name, crate::file::FMF_WRITE | crate::file::FMF_SHAREREAD) {
-                ui_msg(UiMsg::Reconstructing);
-                errhnd::create_error_msg("", &arc_name);
+                ui_msg(UiMessage::Reconstructing);
+                error_handler::create_error_msg("", &arc_name);
                 return false;
             }
             rebuild[i] = true;
@@ -408,21 +408,21 @@ fn restore3(cmd: &CmdRef, name: &str, silent: bool) -> bool {
             if i as i32 == data_count - 1 {
                 last_vol = arc_name.clone();
             }
-            ui_msg(UiMsg::MsgMissingVol(arc_name.clone()));
+            ui_msg(UiMessage::MsgMissingVol(arc_name.clone()));
         }
         vols[i] = Some(Vol::Arc(a));
         next_volume_name(&mut arc_name, !new_numbering);
     }
-    ui_msg(UiMsg::RecVolMissing(missing));
+    ui_msg(UiMessage::RecVolMissing(missing));
     if missing == 0 {
-        ui_msg(UiMsg::RecVolAllExist);
+        ui_msg(UiMessage::RecVolAllExist);
         return false;
     }
     if missing > found {
-        ui_msg(UiMsg::RecVolCannotFix);
+        ui_msg(UiMessage::RecVolCannotFix);
         return false;
     }
-    ui_msg(UiMsg::MsgReconstructing);
+    ui_msg(UiMessage::MsgReconstructing);
 
     let total = (data_count + rec_count) as usize;
     let erased: Vec<usize> = (0..total).filter(|&i| rebuild[i] || vols[i].is_none()).collect();
@@ -434,7 +434,7 @@ fn restore3(cmd: &CmdRef, name: &str, silent: bool) -> bool {
     let quiet = cmd.borrow().disable_percentage;
     mprintf("     ");
     loop {
-        crate::errhnd::wait();
+        crate::error_handler::wait();
         let mut longest = 0;
         for (i, area) in buf.chunks_mut(block).enumerate() {
             let n = match &mut vols[i] {
@@ -486,7 +486,7 @@ fn restore3(cmd: &CmdRef, name: &str, silent: bool) -> bool {
         // The rebuilt last volume is padded to the recovery size: drop
         // the zeros after its end of archive header.
         let mut a = Archive::new(cmd.clone());
-        if a.open(&last_vol, crate::file::FMF_UPDATE) && a.is_archive(true) && a.search_block(HEAD_ENDARC) != 0 {
+        if a.open(&last_vol, crate::file::FMF_UPDATE) && a.is_archive(true) && a.search_block(HEADER_ENDARC) != 0 {
             let end = a.next_block_pos;
             a.seek(end, SEEK_SET);
             let mut tail = vec![0u8; 8192];
@@ -501,14 +501,14 @@ fn restore3(cmd: &CmdRef, name: &str, silent: bool) -> bool {
         mprintf("\x08\x08\x08\x08100%");
     }
     if !silent && !cmd.borrow().disable_done {
-        mprintf(MDone);
+        mprintf(MSG_DONE);
     }
     true
 }
 
-fn test3(cmd: &CmdRef, name: &str) {
+fn test3(cmd: &CommandRef, name: &str) {
     if !is_new_style_rev(name) {
-        errhnd::unknown_method_msg(name, name);
+        error_handler::unknown_method_msg(name, name);
         return;
     }
     let quiet = cmd.borrow().disable_percentage;
@@ -561,7 +561,7 @@ impl Rev5 {
         if crc != u32::from_le_bytes(head[8..12].try_into().unwrap()) {
             return 0;
         }
-        let mut c = crate::rar4hdr::Cursor::new(&h, 0);
+        let mut c = crate::header_v4::Cursor::new(&h, 0);
         if c.u8() != 1 {
             return 0;
         }
@@ -590,7 +590,7 @@ impl Rev5 {
         num
     }
 
-    fn restore(&mut self, cmd: &CmdRef, name: &str, silent: bool) -> bool {
+    fn restore(&mut self, cmd: &CommandRef, name: &str, silent: bool) -> bool {
         let v = chars(name);
         let mut num_start = get_vol_num_pos(&v);
         while num_start > 0 && v[num_start - 1].is_ascii_digit() {
@@ -608,7 +608,7 @@ impl Rev5 {
         find.set_mask(&mask);
         let mut fd = FindData::default();
         while find.next(&mut fd, false) {
-            crate::errhnd::wait();
+            crate::error_handler::wait();
             let mut vol = Box::new(Archive::new(cmd.clone()));
             if fd.is_dir || !vol.w_open(&fd.name) {
                 continue;
@@ -658,7 +658,7 @@ impl Rev5 {
             }
         }
         if !silent || found != 0 {
-            ui_msg(UiMsg::RecVolFound(found));
+            ui_msg(UiMessage::RecVolFound(found));
         }
         if found == 0 {
             return false;
@@ -667,7 +667,7 @@ impl Rev5 {
             set_ext(&mut longest_rev, "rar");
             first_vol = vol_name_to_first_name(&longest_rev, true).0;
         }
-        ui_msg(UiMsg::RecVolCalcChecksum);
+        ui_msg(UiMessage::RecVolCalcChecksum);
         let dc = self.data_count as usize;
         let tc = dc + self.rec_count as usize;
         if self.items.len() < tc {
@@ -676,10 +676,10 @@ impl Rev5 {
         let mut missing = 0u32;
         for (i, it) in self.items.iter_mut().enumerate().take(tc) {
             if let Some(v) = it.vol.as_mut() {
-                ui_msg(UiMsg::MsgString(it.name.clone()));
+                ui_msg(UiMessage::MsgString(it.name.clone()));
                 it.valid = file_crc(v.file(), None, true, false) == it.crc;
                 if !it.valid {
-                    ui_msg(UiMsg::MsgChecksum(it.name.clone()));
+                    ui_msg(UiMessage::MsgChecksum(it.name.clone()));
                     if i >= dc {
                         it.vol = None;
                         found -= 1;
@@ -690,16 +690,16 @@ impl Rev5 {
                 missing += 1;
             }
         }
-        ui_msg(UiMsg::RecVolMissing(missing));
+        ui_msg(UiMessage::RecVolMissing(missing));
         if missing == 0 {
-            ui_msg(UiMsg::RecVolAllExist);
+            ui_msg(UiMessage::RecVolAllExist);
             return false;
         }
         if missing > found {
-            ui_msg(UiMsg::RecVolCannotFix);
+            ui_msg(UiMessage::RecVolCannotFix);
             return false;
         }
-        ui_msg(UiMsg::MsgReconstructing);
+        ui_msg(UiMessage::MsgReconstructing);
 
         // Damaged volumes are renamed; missing ones are created.
         let mut max_size = 0u64;
@@ -708,21 +708,21 @@ impl Rev5 {
             if it.vol.is_some() && !it.valid {
                 it.vol = None;
                 let bad = format!("{}.bad", it.name);
-                ui_msg(UiMsg::MsgBadArchive(it.name.clone()));
-                ui_msg(UiMsg::MsgRenaming(it.name.clone(), bad.clone()));
+                ui_msg(UiMessage::MsgBadArchive(it.name.clone()));
+                ui_msg(UiMessage::MsgRenaming(it.name.clone(), bad.clone()));
                 rename_file(&it.name, &bad);
             }
             it.new = it.vol.is_none();
             if it.new {
                 it.name = first_vol.clone();
-                ui_msg(UiMsg::Creating(it.name.clone()));
+                ui_msg(UiMessage::Creating(it.name.clone()));
                 let mut f = File::new();
                 let (ok, rejected) = file_create(&mut cmd.borrow_mut(), Some(&mut f), &mut it.name, None, None, 0);
                 if !ok {
                     if !rejected {
-                        errhnd::create_error_msg("", &it.name);
+                        error_handler::create_error_msg("", &it.name);
                     }
-                    errhnd::exit(if rejected { RARX_USERBREAK } else { RARX_CREATE });
+                    error_handler::exit(if rejected { EXIT_INTERRUPTED } else { EXIT_CREATE_ERROR });
                 }
                 it.vol = Some(Vol::File(f));
             }
@@ -732,7 +732,7 @@ impl Rev5 {
         let valid: Vec<bool> = self.items[..tc].iter().map(|it| it.vol.is_some() && !it.new).collect();
         let lost: Vec<usize> = (0..dc).filter(|&i| !valid[i]).collect();
         let Some(mut rs) = gf::Rs16::new(dc, self.rec_count as usize, &valid) else {
-            ui_msg(UiMsg::MsgString(MOpFailed.trim_start().to_string()));
+            ui_msg(UiMessage::MsgString(MSG_OP_FAILED.trim_start().to_string()));
             return false;
         };
         // Missing data volumes are replaced by recovery volumes in order.
@@ -745,7 +745,7 @@ impl Rev5 {
         let (mut done, mut last_percent) = (0i64, -1);
         mprintf("     ");
         loop {
-            crate::errhnd::wait();
+            crate::error_handler::wait();
             let mut longest = 0;
             for (col, &src) in columns.iter().enumerate() {
                 let it = &mut self.items[src];
@@ -787,12 +787,12 @@ impl Rev5 {
             mprintf("\x08\x08\x08\x08100%");
         }
         if !silent && !cmd.borrow().disable_done {
-            mprintf(MDone);
+            mprintf(MSG_DONE);
         }
         true
     }
 
-    fn test(&mut self, cmd: &CmdRef, name: &str) {
+    fn test(&mut self, cmd: &CommandRef, name: &str) {
         let quiet = cmd.borrow().disable_percentage;
         let mut found = 0;
         test_rev_files(name, |f| {

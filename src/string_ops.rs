@@ -185,9 +185,9 @@ fn pad_prec(s: String, prec: Option<usize>) -> String {
 /// Format with printf style string.
 #[macro_export]
 macro_rules! wfmt {
-    ($fmt:expr_2021) => { $crate::strfn::sprintf($fmt, &[]) };
+    ($fmt:expr_2021) => { $crate::string_ops::sprintf($fmt, &[]) };
     ($fmt:expr_2021, $($a:expr_2021),+ $(,)?) => {
-        $crate::strfn::sprintf($fmt, &[$($crate::strfn::Arg::from($a)),+])
+        $crate::string_ops::sprintf($fmt, &[$($crate::string_ops::Arg::from($a)),+])
     };
 }
 
