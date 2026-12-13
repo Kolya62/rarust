@@ -100,7 +100,7 @@ impl RarTime {
     /// 21-24 month, 25-31 years since 1980.
     pub fn get_dos(&self) -> u32 {
         let t = self.get_local();
-        t.second / 2 | t.minute << 5 | t.hour << 11 | t.day << 16 | t.month << 21 | t.year.wrapping_sub(1980) << 25
+        (t.second / 2) | (t.minute << 5) | (t.hour << 11) | (t.day << 16) | (t.month << 21) | (t.year.wrapping_sub(1980) << 25)
     }
 
     pub fn set_dos(&mut self, dos: u32) {

@@ -527,12 +527,12 @@ fn gen_arc_name(arc_name: &mut String, generate_mask: &str, arc_number: u32, has
     for &c in &mask {
         if c == '{' || c == '}' {
             quoted = c == '{';
-        } else if !quoted {
-            if let Some(f) = field_of(c, &fields) {
-                if fields[f].right && used[f] < fields[f].text.len() {
-                    used[f] += 1;
-                }
-            }
+        } else if !quoted
+            && let Some(f) = field_of(c, &fields)
+            && fields[f].right
+            && used[f] < fields[f].text.len()
+        {
+            used[f] += 1;
         }
     }
     let mut text = String::new();
@@ -553,10 +553,9 @@ fn gen_arc_name(arc_name: &mut String, generate_mask: &str, arc_number: u32, has
                     // The last `used` characters of the field, then nothing.
                     let idx = fd.text.len() as isize - (used[f] as isize - taken[f] as isize);
                     taken[f] += 1;
-                    if idx >= 0 {
-                        if let Some(&ch) = fd.text.get(idx as usize) {
-                            text.push(ch);
-                        }
+                    if idx >= 0
+                        && let Some(&ch) = fd.text.get(idx as usize) {
+                        text.push(ch);
                     }
                 } else if taken[f] < fd.text.len() {
                     text.push(fd.text[taken[f]]);

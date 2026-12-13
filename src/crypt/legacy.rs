@@ -157,8 +157,8 @@ impl Rar20 {
 
     /// Decrypts whole 16-byte blocks.
     pub fn decrypt(&mut self, data: &mut [u8]) {
-        for block in data.chunks_exact_mut(16) {
-            let ct: [u8; 16] = (&*block).try_into().unwrap();
+        for block in data.as_chunks_mut::<16>().0.iter_mut() {
+            let ct: [u8; 16] = *block;
             block.copy_from_slice(&self.rounds(&ct, true));
             self.mix_key(&ct);
         }

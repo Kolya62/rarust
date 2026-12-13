@@ -164,11 +164,10 @@ impl<'a> ScanTree<'a> {
     }
 
     fn get_filtered_mask(&mut self) -> bool {
-        if self.expanded_folder_list.items_count() > 0 {
-            if let Some(m) = self.expanded_folder_list.get_string() {
-                self.cur_mask = m;
-                return true;
-            }
+        if self.expanded_folder_list.items_count() > 0
+            && let Some(m) = self.expanded_folder_list.get_string() {
+            self.cur_mask = m;
+            return true;
         }
         self.folder_wildcards = false;
         self.filter_list.reset();

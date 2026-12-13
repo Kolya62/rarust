@@ -149,7 +149,7 @@ impl Blake2sp {
         // Leaves are independent, so large inputs use one thread per leaf.
         const THREADED_FROM: usize = 1 << 20;
         let work = |i: usize, leaf: &mut Node| {
-            for s in data.chunks_exact(STRIPE) {
+            for s in data.as_chunks::<STRIPE>().0 {
                 leaf.update(&s[i * BLOCK..(i + 1) * BLOCK]);
             }
         };

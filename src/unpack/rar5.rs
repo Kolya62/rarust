@@ -439,10 +439,9 @@ impl Decoder<'_> {
         loop {
             let (jobs, done) = self.read_batch(dist_codes, threads);
             let started = (!jobs.is_empty()).then(|| Pending::start(jobs, threads));
-            if let Some(p) = pending.take() {
-                if !self.apply_all(p.finish()) {
-                    break;
-                }
+            if let Some(p) = pending.take()
+                && !self.apply_all(p.finish()) {
+                break;
             }
             pending = started;
             if done {

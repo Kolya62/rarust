@@ -693,23 +693,21 @@ impl ExtractCommand {
                         &fh.init_v,
                         fh.lg2_count,
                     );
-                    if let Some(k) = &keys {
-                        if fh.crypt_method == CryptMethod::Rar50 {
-                            arc.file_head.hash_key = k.hash_key;
-                        }
+                    if let Some(k) = &keys
+                        && fh.crypt_method == CryptMethod::Rar50 {
+                        arc.file_head.hash_key = k.hash_key;
                     }
-                    if let Some(k) = keys {
-                        if fh.use_psw_check && !arc.broken_header && fh.psw_check != k.psw_check {
-                            if self.global_password {
-                                ui_msg(UiMessage::BadPsw(arc.file_name().to_string(), arc_file_name.clone()));
-                            } else {
-                                ui_msg(UiMessage::WaitBadPsw(arc.file_name().to_string(), arc_file_name.clone()));
-                                self.cmd.borrow_mut().password_clean();
-                                continue;
-                            }
-                            set_error_code(EXIT_BAD_PASSWORD);
-                            extr_file = false;
+                    if let Some(k) = keys
+                        && fh.use_psw_check && !arc.broken_header && fh.psw_check != k.psw_check {
+                        if self.global_password {
+                            ui_msg(UiMessage::BadPsw(arc.file_name().to_string(), arc_file_name.clone()));
+                        } else {
+                            ui_msg(UiMessage::WaitBadPsw(arc.file_name().to_string(), arc_file_name.clone()));
+                            self.cmd.borrow_mut().password_clean();
+                            continue;
                         }
+                        set_error_code(EXIT_BAD_PASSWORD);
+                        extr_file = false;
                     }
                     break;
                 }
@@ -1298,10 +1296,9 @@ impl ExtractCommand {
         self.free_analyze_data();
         {
             let c = self.cmd.borrow();
-            if let Some(a) = c.file_args.get_string_num(0) {
-                if a == "*" || a == "*.*" {
-                    return;
-                }
+            if let Some(a) = c.file_args.get_string_num(0)
+                && (a == "*" || a == "*.*") {
+                return;
             }
         }
         let mut next_name = if volume { self.get_first_vol_if_full_set(arc_name, new_numbering) } else { arc_name.to_string() };

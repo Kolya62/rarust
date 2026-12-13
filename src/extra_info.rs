@@ -20,10 +20,9 @@ pub fn get_umask() -> u32 {
     *M.get_or_init(|| {
         if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
             for l in s.lines() {
-                if let Some(v) = l.strip_prefix("Umask:") {
-                    if let Ok(m) = u32::from_str_radix(v.trim(), 8) {
-                        return m;
-                    }
+                if let Some(v) = l.strip_prefix("Umask:")
+                    && let Ok(m) = u32::from_str_radix(v.trim(), 8) {
+                    return m;
                 }
             }
         }

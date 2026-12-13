@@ -119,8 +119,8 @@ impl Aes {
         let rounds = nk + 6;
         let words = 4 * (rounds + 1);
         let mut ek = [0u32; 60];
-        for (i, c) in key.chunks_exact(4).enumerate() {
-            ek[i] = u32::from_be_bytes(c.try_into().unwrap());
+        for (i, c) in key.as_chunks::<4>().0.iter().enumerate() {
+            ek[i] = u32::from_be_bytes(*c);
         }
         let mut rcon = 1u8;
         for i in nk..words {
@@ -212,7 +212,7 @@ impl Aes {
     /// CBC encryption of whole 16-byte blocks in place; a trailing partial
     /// block is left untouched.
     pub fn cbc_encrypt(&mut self, data: &mut [u8]) {
-        for b in data.chunks_exact_mut(16) {
+        for b in data.as_chunks_mut::<16>().0.iter_mut() {
             for (x, v) in b.iter_mut().zip(self.iv) {
                 *x ^= v;
             }
@@ -222,8 +222,8 @@ impl Aes {
     }
 
     fn cbc_decrypt_serial(&self, data: &mut [u8], mut prev: [u8; 16]) {
-        for b in data.chunks_exact_mut(16) {
-            let ct: [u8; 16] = (&*b).try_into().unwrap();
+        for b in data.as_chunks_mut::<16>().0.iter_mut() {
+            let ct: [u8; 16] = *b;
             self.decrypt_block(b);
             for (x, v) in b.iter_mut().zip(prev) {
                 *x ^= v;

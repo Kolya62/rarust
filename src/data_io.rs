@@ -227,10 +227,9 @@ impl DataIo {
             if self.mem.len() + data.len() <= self.mem_limit {
                 self.mem.extend_from_slice(data);
             }
-        } else if !self.test_mode {
-            if let Some(d) = dest {
-                d.write(data);
-            }
+        } else if !self.test_mode
+            && let Some(d) = dest {
+            d.write(data);
         }
         self.cur_unp_write += data.len() as i64;
         if !self.skip_unp_crc {

@@ -300,11 +300,10 @@ pub fn atoiw(s: &str) -> i64 {
     let s = s.trim_start();
     let mut neg = false;
     let mut chars = s.chars().peekable();
-    if let Some(&c) = chars.peek() {
-        if c == '-' || c == '+' {
-            neg = c == '-';
-            chars.next();
-        }
+    if let Some(&c) = chars.peek()
+        && (c == '-' || c == '+') {
+        neg = c == '-';
+        chars.next();
     }
     let mut n: i64 = 0;
     for c in chars {

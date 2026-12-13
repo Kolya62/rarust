@@ -19,14 +19,13 @@ pub fn merge_archive(arc: &mut Archive, data_io: Option<&mut DataIo>, show_file_
     let split_header = (header_type == HEADER_FILE || header_type == HEADER_SERVICE)
         && if use_sub { arc.sub_head.split_after } else { arc.file_head.split_after };
     let mut data_io = data_io;
-    if let Some(io) = data_io.as_deref_mut() {
-        if split_header {
-            let hd = if use_sub { &arc.sub_head } else { &arc.file_head };
-            let packed_hash_present = arc.format == RarFormat::Rar50 || hd.unp_ver >= 20 && hd.file_hash.crc32 != 0xffffffff;
-            let key = if hd.use_hash_key { Some(&hd.hash_key) } else { None };
-            if packed_hash_present && !io.packed_data_hash.cmp(&hd.file_hash, key) {
-                ui_msg(UiMessage::ChecksumPacked(arc.file_name().to_string(), hd.file_name.clone()));
-            }
+    if let Some(io) = data_io.as_deref_mut()
+        && split_header {
+        let hd = if use_sub { &arc.sub_head } else { &arc.file_head };
+        let packed_hash_present = arc.format == RarFormat::Rar50 || hd.unp_ver >= 20 && hd.file_hash.crc32 != 0xffffffff;
+        let key = if hd.use_hash_key { Some(&hd.hash_key) } else { None };
+        if packed_hash_present && !io.packed_data_hash.cmp(&hd.file_hash, key) {
+            ui_msg(UiMessage::ChecksumPacked(arc.file_name().to_string(), hd.file_name.clone()));
         }
     }
     let prev_vol_encrypted = arc.encrypted;

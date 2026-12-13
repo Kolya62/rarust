@@ -597,7 +597,6 @@ impl Archive {
             flags,
             skip_if_unknown: flags & SKIP_IF_UNKNOWN != 0,
             head_size,
-            ..Default::default()
         };
         if (head_size as usize) < SIZEOF_SHORTBLOCKHEAD {
             self.short_block = BaseBlock { header_type: raw_type, ..sb };
@@ -835,7 +834,7 @@ impl Archive {
             if header_type == HEADER_ENDARC && self.end_arc_head.rev_space {
                 let length = self.tell();
                 self.seek(length - 7, SEEK_SET);
-                recovered = (0..7).map(|_| self.get_byte()).fold(true, |ok, b| ok && b == 0);
+                recovered = (0..7).map(|_| self.get_byte()).fold(0, |acc, b| acc | b) == 0;
             }
             if !recovered {
                 self.broken_header = true;

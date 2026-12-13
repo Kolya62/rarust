@@ -268,10 +268,9 @@ fn parse_tzif(b: &[u8]) -> Option<Zone> {
     p += c[5] + c[2] * (tsize + 4) + c[1] + c[0];
     if version >= b'2' && b.get(p) == Some(&b'\n') {
         let rest = &b[p + 1..];
-        if let Some(e) = rest.iter().position(|&x| x == b'\n') {
-            if let Ok(s) = std::str::from_utf8(&rest[..e]) {
-                z.footer = parse_posix(s);
-            }
+        if let Some(e) = rest.iter().position(|&x| x == b'\n')
+            && let Ok(s) = std::str::from_utf8(&rest[..e]) {
+            z.footer = parse_posix(s);
         }
     }
     if z.types.is_empty() {
@@ -283,10 +282,9 @@ fn parse_tzif(b: &[u8]) -> Option<Zone> {
 impl Zone {
     fn offset_at(&self, t: i64) -> i64 {
         if self.transitions.is_empty() || t < self.transitions[0] {
-            if self.transitions.is_empty() {
-                if let Some(f) = &self.footer {
-                    return f.offset_at(t);
-                }
+            if self.transitions.is_empty()
+                && let Some(f) = &self.footer {
+                return f.offset_at(t);
             }
             return self.types[0];
         }
@@ -294,10 +292,9 @@ impl Zone {
             Ok(i) => i,
             Err(i) => i - 1,
         };
-        if i + 1 == self.transitions.len() {
-            if let Some(f) = &self.footer {
-                return f.offset_at(t);
-            }
+        if i + 1 == self.transitions.len()
+            && let Some(f) = &self.footer {
+            return f.offset_at(t);
         }
         self.types.get(self.idx[i] as usize).copied().unwrap_or(0)
     }

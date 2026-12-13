@@ -50,10 +50,9 @@ pub fn dir_created_msg(dir: &str) {
 
 /// Print directory creation message unless already shown in parallel mode.
 pub fn announce_dir(dir: &str, text: &str) {
-    if let Some((_, shown)) = parallel_dirs().as_mut() {
-        if !shown.insert(dir.to_string()) {
-            return;
-        }
+    if let Some((_, shown)) = parallel_dirs().as_mut()
+        && !shown.insert(dir.to_string()) {
+        return;
     }
     crate::console::mprintf(text);
 }

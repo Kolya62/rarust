@@ -198,7 +198,7 @@ pub fn convert_hash_to_mac(v: &mut HashValue, key: &[u8; 32]) {
     match v.kind {
         HashType::Crc32 => {
             let d = hmac_sha256(key, &v.crc32.to_le_bytes());
-            v.crc32 = d.chunks_exact(4).fold(0, |c, w| c ^ u32::from_le_bytes(w.try_into().unwrap()));
+            v.crc32 = d.as_chunks::<4>().0.iter().fold(0, |c, w| c ^ u32::from_le_bytes(*w));
         }
         HashType::Blake2 => v.digest = hmac_sha256(key, &v.digest),
         _ => {}

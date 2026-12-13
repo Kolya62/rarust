@@ -44,8 +44,8 @@ pub fn crc_table() -> &'static [u32; 256] {
 /// inversion is applied: callers start from `0xffffffff` and invert the
 /// result themselves when needed.
 pub fn crc32(mut crc: u32, data: &[u8]) -> u32 {
-    let mut chunks = data.chunks_exact(8);
-    for c in &mut chunks {
+    let (chunks, rest) = data.as_chunks::<8>();
+    for c in chunks {
         let lo = crc ^ u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
         let hi = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
         crc = T[7][(lo & 0xff) as usize]
@@ -57,7 +57,7 @@ pub fn crc32(mut crc: u32, data: &[u8]) -> u32 {
             ^ T[1][((hi >> 16) & 0xff) as usize]
             ^ T[0][(hi >> 24) as usize];
     }
-    for &b in chunks.remainder() {
+    for &b in rest {
         crc = (crc >> 8) ^ T[0][((crc ^ b as u32) & 0xff) as usize];
     }
     crc

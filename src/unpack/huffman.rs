@@ -130,7 +130,7 @@ mod tests {
     fn canonical() {
         // Lengths 2,1,3,3 give codes 10, 0, 110, 111.
         let h = Huffman::new(&[2, 1, 3, 3]);
-        let mut v = V(0b1001_1011_1u64 << 55, 0);
+        let mut v = V(0b1_0011_0111_u64 << 55, 0);
         assert_eq!([h.decode(&mut v), h.decode(&mut v), h.decode(&mut v), h.decode(&mut v)], [0, 1, 2, 3]);
     }
 
@@ -140,7 +140,7 @@ mod tests {
         lens.push(1);
         let h = Huffman::new(&lens);
         // Symbol 4 has code 0; symbols 0..3 have 15-bit codes 1000..0 + i.
-        let mut v = V((0b100_0000_0000_0010u64 << 49) | (0 << 48), 0);
+        let mut v = V(0b100_0000_0000_0010u64 << 49, 0);
         assert_eq!(h.decode(&mut v), 2);
         assert_eq!(h.decode(&mut v), 4);
     }

@@ -74,11 +74,10 @@ impl Sha256 {
             compress(&mut self.h, &block);
             self.pending_len = 0;
         }
-        let mut blocks = data.chunks_exact(64);
-        for b in &mut blocks {
+        let (blocks, rest) = data.as_chunks::<64>();
+        for b in blocks {
             compress(&mut self.h, b);
         }
-        let rest = blocks.remainder();
         self.pending[..rest.len()].copy_from_slice(rest);
         self.pending_len = rest.len();
     }
